@@ -60,6 +60,8 @@ export const VEHICLE = {
 
 /** What the driver sees and feels. */
 export const CAR_VIEW = {
+  /** Losing less than this in one blow is a scrape: no bang. */
+  crashSpeed: 2,
   /** Turns of the steering wheel for every turn of the front wheels. */
   steeringRatio: 5,
   /** Camera nod per metre per second lost in a crash, radians. */

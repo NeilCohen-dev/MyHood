@@ -93,6 +93,24 @@ export class Effects {
     }
   }
 
+  /** Blood where a body was hit: a dark mist, and drops thrown the way the blow went. */
+  blood(point: Vec3, dir: Vec3, weight = 1): void {
+    const at = new THREE.Vector3(...point);
+    const along = new THREE.Vector3(...dir);
+    for (let i = 0; i < Math.ceil(4 * weight); i++) {
+      const p = this.spawn(at, 0.25 + Math.random() * 0.3, 0.05, 0.5, 0.5, 0);
+      p.velocity.copy(along).multiplyScalar(0.6 + Math.random() * 1.6).add(new THREE.Vector3(spread(0.5), spread(0.4), spread(0.5)));
+      p.drag = 4;
+      p.color.setRGB(0.16, 0.012, 0.01);
+    }
+    for (let i = 0; i < Math.ceil(8 * weight); i++) {
+      const p = this.spawn(at, 0.35 + Math.random() * 0.3, 0.012 + Math.random() * 0.012, 0, 0.95, 0);
+      p.velocity.copy(along).multiplyScalar(1 + Math.random() * 3.5).add(new THREE.Vector3(spread(1.4), spread(1.2) + 0.9, spread(1.4)));
+      p.gravity = 9.8;
+      p.color.setRGB(0.1, 0.006, 0.006);
+    }
+  }
+
   tracer(from: THREE.Vector3, to: Vec3): void {
     const end = new THREE.Vector3(...to);
     const length = from.distanceTo(end);

@@ -1,4 +1,5 @@
 import { VIEW } from '../config/gameConfig.ts';
+import { HEALTH, HURT_VIEW } from '../config/health.ts';
 import { ROAD_WIDTH } from '../config/mapConfig.ts';
 import { PALETTE } from '../config/palette.ts';
 import { GUNS, nameOf, SLOTS } from '../config/weapons.ts';
@@ -28,6 +29,25 @@ export class Hud {
   private readonly spare = document.createElement('span');
   private readonly weapon = document.createElement('small');
   private readonly carried = document.createElement('small');
+  private readonly health = document.createElement('div');
+  private readonly percent = document.createElement('b');
+  private readonly bar = document.createElement('i');
+  /** Red edges: `wound` stays while little is left, `flash` fades after each blow. */
+  private readonly wound = document.createElement('div');
+  private readonly flash = document.createElement('div');
+  private readonly dark = document.createElement('div');
+  /** Arcs that point at where the last blows came from, used in turn. */
+  private readonly marks = Array.from({ length: HURT_VIEW.marks }, () => ({ node: document.createElement('div'), bearing: 0 }));
+  private nextMark = 0;
+  /** Flashes around the crosshair when a shot went home. */
+  private readonly hitmark = document.createElement('div');
+  private readonly horde = document.createElement('div');
+  private readonly waveLine = document.createElement('b');
+  private readonly leftLine = document.createElement('span');
+  private readonly scoreLine = document.createElement('small');
+  private readonly banner = document.createElement('div');
+  private readonly headshot = document.createElement('div');
+  private zombies: readonly { x: number; z: number; deadFor: number }[] = [];
   private spots: readonly { x: number; z: number; away: number }[] = [];
 
   constructor(root: HTMLElement, map: GameMap) {
@@ -42,6 +62,21 @@ export class Hud {
     const count = document.createElement('div');
     count.append(this.rounds, this.spare);
     this.ammo.append(this.weapon, count, this.carried);
+    this.health.className = 'health';
+    const track = document.createElement('div');
+    track.append(this.bar);
+    this.health.append(Object.assign(document.createElement('span'), { textContent: 'HEALTH' }), this.percent, track);
+    this.wound.className = this.flash.className = 'wound';
+    this.dark.className = 'dark';
+    for (const { node } of this.marks) node.className = 'mark';
+    this.hitmark.className = 'hitmark';
+    this.hitmark.append(...[45, 135, 225, 315].map((turn) => { const line = document.createElement('i'); line.style.rotate = `${turn}deg`; return line; }));
+    this.horde.className = 'horde';
+    this.horde.hidden = true;
+    this.horde.append(this.waveLine, this.leftLine, this.scoreLine);
+    this.banner.className = 'banner';
+    this.headshot.className = 'headshot';
+    this.headshot.textContent = 'HEADSHOT';
     this.speed.className = 'speed';
     this.hint.className = 'hint';
     this.street.className = 'street';
@@ -53,14 +88,14 @@ export class Hud {
     credit.className = 'credit';
     credit.textContent = map.attribution;
     credit.hidden = !map.attribution;
-    this.node.append(this.scope, this.crosshair, this.ammo, this.speed, this.hint, this.take, this.street, minimap, credit);
+    this.node.append(this.dark, this.wound, this.flash, ...this.marks.map((m) => m.node), this.scope, this.crosshair, this.hitmark, this.horde, this.banner, this.headshot, this.ammo, this.speed, this.hint, this.take, this.health, this.street, minimap, credit);
     root.append(this.node);
   }
 
   /** `speed` is metres per second, or null on foot. `canUse` tells whether E would open a car door now. */
   update(x: number, z: number, yaw: number, speed: number | null, canUse: boolean): void {
-    setText(this.speed, speed === null ? '' : `${Math.round(Math.abs(speed) * 3.6)} קמ״ש${speed < -0.1 ? ' · אחורה' : ''}`);
-    setText(this.hint, !canUse ? '' : speed === null ? 'E · כניסה לרכב' : 'E · יציאה מהרכב');
+    setText(this.speed, speed === null ? '' : `${Math.round(Math.abs(speed) * 3.6)} km/h${speed < -0.1 ? ' · R' : ''}`);
+    setText(this.hint, !canUse ? '' : speed === null ? 'E · Get in' : 'E · Get out');
     this.crosshair.hidden = speed !== null;
     if (this.frame++ % 12 === 0) this.street.textContent = nearestRoadName(x, z, this.map.roads, 25) ?? '';
     const c = this.context;
@@ -82,6 +117,15 @@ export class Hud {
     c.lineWidth = 0.9;
     c.strokeStyle = '#1c1c1c';
     c.stroke();
+    c.beginPath();
+    for (const { x: zx, z: zz, deadFor } of this.zombies) {
+      if (deadFor > 0) continue;
+      c.moveTo(zx + 2, zz);
+      c.arc(zx, zz, 2, 0, Math.PI * 2);
+    }
+    c.fillStyle = '#e3261b';
+    c.fill();
+    c.stroke();
     c.setTransform(1, 0, 0, 1, SIZE / 2, SIZE / 2);
     c.rotate(-yaw);
     c.beginPath();
@@ -101,35 +145,98 @@ export class Hud {
   updateWeapon(sim: Simulation): void {
     const { arsenal } = sim;
     const { gun, weapon, state, aim } = arsenal;
-    const walking = sim.driving === null;
+    const walking = sim.driving === null && !sim.health.dead;
     this.spots = sim.pickups;
     this.ammo.hidden = weapon === null || !walking;
     if (weapon) {
-      setText(this.weapon, state === 'reloading' ? 'טוען…' : nameOf(weapon));
+      setText(this.weapon, state === 'reloading' ? 'Reloading…' : nameOf(weapon));
       setText(this.rounds, String(gun ? gun.magazine : arsenal.grenades));
       setText(this.spare, gun ? ` / ${gun.reserve}` : '');
       this.ammo.classList.toggle('low', !!gun && gun.magazine <= GUNS[gun.gun].magazine * 0.2);
-      // Each entry is set apart, or a Latin name such as M16 would pull the numbers around it out of order.
-      const others = SLOTS.flatMap((slot, i) => (slot === arsenal.active || !arsenal.has(slot) ? [] : [`\u2067${i + 1} ${slot === 'grenade' ? `${nameOf('grenade')} ×${arsenal.grenades}` : nameOf(arsenal[slot]!.gun)}\u2069`]));
+      const others = SLOTS.flatMap((slot, i) => (slot === arsenal.active || !arsenal.has(slot) ? [] : [`${i + 1} ${slot === 'grenade' ? `${nameOf('grenade')} ×${arsenal.grenades}` : nameOf(arsenal[slot]!.gun)}`]));
       setText(this.carried, others.join(' · '));
     }
     const scoped = walking && !!gun && !!GUNS[gun.gun].scope && aim > 0.75;
     this.scope.hidden = !scoped;
     // With the sights at the eye they take the place of the crosshair.
-    this.crosshair.hidden = !walking || (!!gun && aim > 0.6);
-    const gap = gun ? (Math.tan(sim.spread()) / Math.tan((VIEW.fov * Math.PI) / 360)) * (window.innerHeight / 2) : 0;
+    this.crosshair.hidden = !walking || (!!gun && aim > 0.6 && sim.closeness() === 1);
+    const zoom = gun ? GUNS[gun.gun].zoom ** aim : 1;
+    const gap = gun ? (Math.tan(sim.spread()) / Math.tan((VIEW.fov * Math.PI) / 360)) * zoom * (window.innerHeight / 2) : 0;
     this.crosshair.classList.toggle('armed', !!gun);
     this.crosshair.style.setProperty('--gap', `${Math.round(gap + 3)}px`);
 
     const found = walking ? sim.pickupInReach() : null;
     const name = found && nameOf(found.pickup.weapon);
     const old = found && found.pickup.weapon !== 'grenade' ? arsenal[GUNS[found.pickup.weapon].slot] : null;
-    setText(this.take, !found ? '' : !found.room ? `${name} · אין מקום לעוד` : old && old.gun !== found.pickup.weapon ? `R · החלפת ${nameOf(old.gun)} ב${name}` : old ? `R · תחמושת ל${name}` : `R · איסוף ${name}`);
+    setText(this.take, !found ? '' : !found.room ? `${name} · Full` : old && old.gun !== found.pickup.weapon ? `R · Swap ${nameOf(old.gun)} for ${name}` : old ? `R · ${name} ammo` : `R · Pick up ${name}`);
+  }
+
+  /** Wave, who is left and the score. */
+  updateHorde({ horde }: Simulation): void {
+    this.horde.hidden = !horde;
+    if (!horde) return;
+    this.zombies = horde.zombies;
+    setText(this.waveLine, horde.wave ? `WAVE ${horde.wave}` : 'GET READY');
+    setText(this.leftLine, horde.calm > 0 ? `Next wave in ${Math.ceil(horde.calm)}` : `${horde.left} left`);
+    setText(this.scoreLine, `${horde.score.toLocaleString('en')} pts · ${horde.kills} ${horde.kills === 1 ? 'kill' : 'kills'}`);
+  }
+
+  /** Big words across the screen that go away by themselves. */
+  announce(title: string, line: string): void {
+    const small = document.createElement('small');
+    small.textContent = line;
+    this.banner.replaceChildren(title, small);
+    for (const old of this.banner.getAnimations()) old.cancel();
+    this.banner.animate([
+      { opacity: 0, transform: 'scale(1.5)', letterSpacing: '0.5em', offset: 0 }, { opacity: 1, transform: 'scale(1)', letterSpacing: '0.12em', offset: 0.12, easing: 'linear' },
+      { opacity: 1, transform: 'scale(0.98)', letterSpacing: '0.14em', offset: 0.75 }, { opacity: 0, transform: 'scale(0.96)', letterSpacing: '0.2em', offset: 1 },
+    ], { duration: 3600, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+
+  /** A shot that met somebody. */
+  hit(head: boolean, killed: boolean): void {
+    this.hitmark.classList.toggle('killed', killed);
+    this.hitmark.classList.toggle('head', head);
+    fade(this.hitmark, 1, killed ? 0.45 : 0.25);
+    if (!head) return;
+    for (const old of this.headshot.getAnimations()) old.cancel();
+    this.headshot.animate([
+      { opacity: 0, transform: 'scale(1.9)', offset: 0 }, { opacity: 1, transform: 'scale(1)', offset: 0.1 },
+      { opacity: 1, transform: 'scale(1)', offset: 0.65 }, { opacity: 0, transform: 'translateY(-14px)', offset: 1 },
+    ], { duration: 1300, easing: 'ease-out' });
+  }
+
+  /** How much is left, and how far gone a dying player is (0 to 1). */
+  updateHealth(sim: Simulation, dying: number): void {
+    const { value } = sim.health;
+    // Rounded up, so nobody alive reads 0%.
+    setText(this.percent, `${Math.ceil(value)}%`);
+    this.bar.style.width = `${value}%`;
+    this.health.classList.toggle('low', value <= HEALTH.low);
+    this.health.classList.toggle('half', value > HEALTH.low && value <= HEALTH.full * 0.6);
+    this.wound.style.opacity = String(Math.max(0, 1 - value / HEALTH.low) * 0.6);
+    this.dark.style.opacity = String(dying * HURT_VIEW.dark);
+    for (const m of this.marks) m.node.style.rotate = `${m.bearing + sim.player.yaw}rad`;
+  }
+
+  /** Red edges, and an arc towards the place it came from. */
+  hurt(amount: number, from: readonly [number, number, number] | null, player: { x: number; z: number }): void {
+    fade(this.flash, Math.min(1, 0.35 + amount / 50), HURT_VIEW.flashSeconds);
+    if (!from) return;
+    const mark = this.marks[this.nextMark++ % this.marks.length]!;
+    mark.bearing = Math.atan2(from[0] - player.x, player.z - from[2]);
+    fade(mark.node, 1, HURT_VIEW.markSeconds);
   }
 
   dispose(): void {
     this.node.remove();
   }
+}
+
+/** Shows something at once and lets it fade; a new blow starts over. */
+function fade(node: HTMLElement, opacity: number, seconds: number): void {
+  for (const old of node.getAnimations()) old.cancel();
+  node.animate([{ opacity }, { opacity: 0 }], { duration: seconds * 1000, easing: 'ease-in' });
 }
 
 /** Touching the page only when the words change keeps the browser from laying it out every frame. */

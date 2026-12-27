@@ -2,23 +2,11 @@ import * as THREE from 'three';
 import { HANDS } from '../config/gameConfig.ts';
 import { WEAPON_MODELS } from '../config/weaponModels.ts';
 import { GUNS, WEAPON_IDS, type GunId, type WeaponId } from '../config/weapons.ts';
-import type { HandState } from '../sim/arsenal.ts';
-import { canvasTexture } from './canvasTextures.ts';
 import { buildHands, type Hands } from './hands.ts';
+import { MuzzleFlash } from './muzzleFlash.ts';
+import type { HandsPose } from './person.ts';
 import type { WeaponMeshes, WeaponPart } from './weaponModels.ts';
 
-/** What the hands are doing, as the simulation sees it. */
-export interface HandsPose {
-  weapon: WeaponId | null;
-  state: HandState;
-  /** How far equipping, reloading or throwing has come, 0 to 1. */
-  progress: number;
-  /** 0 at the hip, 1 at the eye. */
-  aim: number;
-  /** Metres per second over the ground. */
-  speed: number;
-  running: boolean;
-}
 interface Held { root: THREE.Group; parts: Record<WeaponPart, THREE.Group> }
 
 const { smoothstep: smooth, lerp } = THREE.MathUtils;
@@ -32,8 +20,7 @@ export class ViewModel {
   private readonly holder = new THREE.Group();
   private readonly held: Record<WeaponId, Held>;
   private readonly hands: Hands;
-  private readonly flash = new THREE.Group();
-  private flashLeft = 0;
+  private readonly flash = new MuzzleFlash(closeUp);
   private kick = 0;
   private sinceShot = 10;
   private steps = 0;
@@ -60,8 +47,7 @@ export class ViewModel {
       return [id, { root, parts }];
     })) as Record<WeaponId, Held>;
     this.hands = buildHands();
-    this.buildFlash();
-    this.holder.add(this.hands.grip, this.hands.cradle, this.flash);
+    this.holder.add(this.hands.grip, this.hands.cradle, this.flash.group);
     for (const hand of [this.hands.grip, this.hands.cradle]) {
       hand.traverse((o) => { if (o instanceof THREE.Mesh) o.material = closeMaterial(o.material as THREE.Material); });
     }
@@ -70,8 +56,8 @@ export class ViewModel {
     this.group.traverse((o) => {
       o.frustumCulled = false;
       if (!(o instanceof THREE.Mesh)) return;
-      o.receiveShadow = !this.flash.children.includes(o);
-      o.renderOrder = this.flash.children.includes(o) ? 20 : -10;
+      o.receiveShadow = !this.flash.group.children.includes(o);
+      o.renderOrder = this.flash.group.children.includes(o) ? 20 : -10;
     });
   }
 
@@ -79,9 +65,7 @@ export class ViewModel {
   fire(gun: GunId): void {
     this.kick += GUNS[gun].recoil.up * HANDS.kick;
     this.sinceShot = 0;
-    this.flashLeft = HANDS.flashSeconds;
-    this.flash.rotation.z = Math.random() * Math.PI * 2;
-    this.flash.scale.setScalar(0.8 + Math.random() * 0.5);
+    this.flash.fire();
   }
 
   /** `hide` leaves the hands out, as when looking through a telescopic sight or driving. */
@@ -158,19 +142,18 @@ export class ViewModel {
       cradle.position.set(lerp(s[0], t[0], away), lerp(s[1], t[1], away) - 0.3 * out, lerp(s[2], t[2], away) + 0.06 * out);
     }
 
-    this.flashLeft -= dt;
-    this.flash.visible = this.flashLeft > 0;
-    this.flash.position.set(...model.muzzle);
+    this.flash.update(model.muzzle, dt);
     this.group.updateMatrixWorld(true);
   }
 
   dispose(): void {
     const materials = new Set<THREE.Material>();
-    const hands = [this.hands.grip, this.hands.cradle, this.flash];
+    this.flash.dispose();
+    this.flash.group.removeFromParent();
+    const hands = [this.hands.grip, this.hands.cradle];
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) materials.add(o.material as THREE.Material); });
     // Weapon shapes and pictures belong to the loaded models and are used again.
     for (const own of hands) own.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    for (const m of this.flash.children) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).map?.dispose();
     for (const m of materials) m.dispose();
     this.group.removeFromParent();
   }
@@ -194,45 +177,6 @@ export class ViewModel {
     this.sway.x = ease(this.sway.x, THREE.MathUtils.clamp(turn * pull, -max, max), 9, dt);
     this.sway.y = ease(this.sway.y, THREE.MathUtils.clamp(-(pitch - this.look.y) * pull, -max, max), 9, dt);
     this.look.set(yaw, pitch);
-  }
-
-  private buildFlash(): void {
-    // Burning gas: many soft tongues laid over each other, without a hard edge anywhere.
-    const tongue = (c: CanvasRenderingContext2D, x: number, y: number, angle: number, length: number, width: number, strength: number) => {
-      c.save();
-      c.translate(x, y);
-      c.rotate(angle);
-      c.scale(length, width);
-      const glow = c.createRadialGradient(0.35, 0, 0, 0.5, 0, 0.5);
-      glow.addColorStop(0, `rgb(255 214 150 / ${strength}%)`);
-      glow.addColorStop(0.35, `rgb(226 128 50 / ${strength * 0.5}%)`);
-      glow.addColorStop(1, 'rgb(90 30 5 / 0%)');
-      c.fillStyle = glow;
-      c.fillRect(0, -0.5, 1, 1);
-      c.restore();
-    };
-    const star = canvasTexture(128, (c) => {
-      c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 9; i++) tongue(c, 64, 64, i * 2.4 + Math.sin(i * 5) * 0.4, 34 + ((i * 41) % 28), 13 + ((i * 17) % 9), 46);
-      for (const [r, a] of [[46, 34], [24, 80]] as const) {
-        const core = c.createRadialGradient(64, 64, 0, 64, 64, r);
-        core.addColorStop(0, `rgb(255 236 196 / ${a}%)`);
-        core.addColorStop(1, 'rgb(160 70 20 / 0%)');
-        c.fillStyle = core;
-        c.fillRect(0, 0, 128, 128);
-      }
-    });
-    const jet = canvasTexture(128, (c) => {
-      c.globalCompositeOperation = 'lighter';
-      for (const [off, length, width, strength] of [[0, 126, 46, 70], [-5, 96, 30, 60], [6, 104, 26, 55], [0, 60, 34, 90]] as const) tongue(c, 64 + off, 126, -Math.PI / 2, length, width, strength);
-    });
-    const material = (map: THREE.Texture) => closeUp(new THREE.MeshBasicMaterial({ map, color: new THREE.Color(7, 5.6, 4.4), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    const [front, side] = [material(star), material(jet)];
-    this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), front));
-    for (const turn of [0, Math.PI / 3, (Math.PI * 2) / 3]) {
-      this.flash.add(new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.2).translate(0, 0.1, 0).rotateX(-Math.PI / 2).rotateZ(turn), side));
-    }
-    this.flash.visible = false;
   }
 }
 

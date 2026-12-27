@@ -12,6 +12,8 @@ export class KeyboardMouse {
   yawLimit: number | null = null;
   /** Magnification of the view; the mouse turns it that much slower. */
   zoom = 1;
+  /** Switched by V. */
+  firstPerson = false;
   private readonly held = new Set<string>();
   /** Pressed since the last command, so a click shorter than one tick is not lost. */
   private readonly tapped = new Set<string>();
@@ -35,6 +37,7 @@ export class KeyboardMouse {
       if (e.metaKey || e.ctrlKey) return;
       // Tab would move the focus off the game.
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+      if (e.code === 'KeyV' && !e.repeat) this.firstPerson = !this.firstPerson;
       if (!e.repeat) this.press(e.code);
     }, { signal });
     window.addEventListener('keyup', (e) => {
@@ -106,6 +109,7 @@ export class KeyboardMouse {
       take: this.any(['KeyR']),
       slot,
       cycle: this.cycle,
+      firstPerson: this.firstPerson,
     };
     this.tapped.clear();
     this.cycle = 0;

@@ -1,5 +1,6 @@
 import { AUDIO, SHOT_SOUNDS } from '../config/sounds.ts';
 import { GUNS } from '../config/weapons.ts';
+import type { HurtCause } from '../sim/health.ts';
 import type { SimEvent } from '../sim/simulation.ts';
 
 interface Ear { x: number; y: number; z: number; yaw: number }
@@ -45,14 +46,27 @@ export class Sound {
   play(event: SimEvent, ear: Ear): void {
     if (!this.context || this.context.state === 'closed') return;
     const now = this.context.currentTime;
-    if (event.type === 'shot') this.shot(event.gun, now);
+    if (event.type === 'shot') {
+      this.shot(event.gun, now);
+      const best = event.flesh.find((f) => f.killed) ?? event.flesh[0];
+      if (best) this.wound(best, ear, now);
+      if (event.flesh.some((f) => f.part === 'head')) this.headshot(now);
+    }
     else if (event.type === 'reload') this.reload(GUNS[event.gun], now);
     else if (event.type === 'dry') this.click(now, 2600, 0.16);
     else if (event.type === 'equip') { this.rustle(now, 0.16, 0.12); this.click(now + 0.12, 1700, 0.12); }
     else if (event.type === 'pickup') { this.rustle(now, 0.2, 0.18); this.click(now + 0.06, 1500, 0.2); this.click(now + 0.17, 2300, 0.18); }
     else if (event.type === 'throw') this.rustle(now, 0.28, 0.24, 900);
     else if (event.type === 'bounce') this.at(event.at, ear, 5, (to, near) => this.clink(now, Math.min(1, event.speed / 8) * near, to));
-    else this.explosion(event.at, ear);
+    else if (event.type === 'explosion') this.explosion(event.at, ear);
+    else if (event.type === 'crash') this.crash(event.speed, now);
+    else if (event.type === 'hurt') this.hurt(event.amount, event.cause, now);
+    else if (event.type === 'death') this.death(now);
+    else if (event.type === 'groan') this.at(event.at, ear, AUDIO.groanHalf, (to, near) => this.groan(now, near, to));
+    else if (event.type === 'swing') this.at(event.at, ear, 5, (to, near) => { this.growl(now, 0.5, 125 + Math.random() * 40, 0.9 * near, to); });
+    else if (event.type === 'runOver') this.thud(event.speed, now);
+    else if (event.type === 'wave') this.horn(now);
+    else if (event.type === 'cleared') this.relief(now);
   }
 
   private shot(gun: keyof typeof SHOT_SOUNDS, t: number): void {
@@ -96,6 +110,105 @@ export class Sound {
       this.burst(t + 0.12, 2.4, 240, 'lowpass', 0.8, mix, 0.5);
       for (let i = 0; i < 9; i++) this.click(t + 0.45 + Math.random() * 1.3, 900 + Math.random() * 2500, 0.05 * near, to);
     });
+  }
+
+  /** Sheet metal, glass and the thud behind it. */
+  private crash(speed: number, t: number): void {
+    const force = Math.min(1, speed / 14);
+    const mix = this.bus(0.35 + force);
+    this.tone(t, 120, 34, 0.28, 1.1, mix);
+    this.burst(t, 0.2 + 0.25 * force, 700, 'lowpass', 1.2, mix, 0.7);
+    this.burst(t + 0.01, 0.35 * force + 0.08, 2100, 'bandpass', 0.6, mix, 1.2);
+    for (let i = 0; i < 4 + force * 14; i++) this.click(t + 0.05 + Math.random() * 0.7 * force, 2500 + Math.random() * 4500, 0.07 * force, mix);
+  }
+
+  private hurt(amount: number, cause: HurtCause, t: number): void {
+    const force = Math.min(1, 0.35 + amount / 60);
+    this.tone(t, 150, 55, 0.16, force, this.out);
+    this.burst(t, 0.09, 500, 'lowpass', force, this.out, 0.8);
+    if (cause !== 'blast' || amount < 15) return;
+    // Ringing ears.
+    this.tone(t + 0.1, 3900, 3800, 2.4, 0.06 * force, this.out);
+  }
+
+  /** A bullet in a body, and a tick in the ear that tells it counted. */
+  private wound({ at, part, killed }: { at: readonly [number, number, number]; part: string; killed: boolean }, ear: Ear, t: number): void {
+    this.at(at, ear, 18, (to, near) => {
+      this.burst(t + 0.02, 0.09, part === 'head' ? 1500 : 620, 'lowpass', 1.1 * near, to, 1.5);
+      if (killed) this.growl(t + 0.05, 0.7, 105, 0.7 * near, to, 0.45);
+    });
+    this.click(t + 0.03, killed ? 1250 : 2500, killed ? 0.2 : 0.12);
+  }
+
+  /** A crack and a bright bell above the noise of the shot. */
+  private headshot(t: number): void {
+    this.burst(t + 0.03, 0.07, 2600, 'bandpass', 1.1, this.out, 1.2);
+    this.tone(t + 0.03, 240, 70, 0.12, 0.8, this.out);
+    for (const [pitch, level, seconds] of [[1318, 0.34, 0.7], [1976, 0.24, 0.55], [3520, 0.1, 0.3]] as const) this.tone(t + 0.06, pitch, pitch * 0.995, seconds, level, this.out);
+  }
+
+  private groan(t: number, near: number, to: AudioNode): void {
+    this.growl(t, 1 + Math.random() * 1.1, 62 + Math.random() * 45, 0.8 * near, to);
+  }
+
+  /** A throat: a rough low tone through two resonances that slide while the mouth moves. `fall` is where the pitch ends. */
+  private growl(t: number, seconds: number, pitch: number, level: number, to: AudioNode, fall = 0.75): void {
+    const c = this.context!;
+    const voice = new OscillatorNode(c, { type: 'sawtooth', frequency: pitch });
+    voice.frequency.setValueAtTime(pitch * 0.8, t);
+    voice.frequency.linearRampToValueAtTime(pitch * 1.12, t + seconds * 0.3);
+    voice.frequency.exponentialRampToValueAtTime(pitch * fall, t + seconds);
+    const rattle = new OscillatorNode(c, { type: 'triangle', frequency: 19 + Math.random() * 12 });
+    const shake = new GainNode(c, { gain: 0.45 });
+    const throat = new GainNode(c, { gain: 0.55 });
+    rattle.connect(shake).connect(throat.gain);
+    const breath = new AudioBufferSourceNode(c, { buffer: this.noise, loop: true });
+    breath.connect(new GainNode(c, { gain: 0.25 })).connect(throat);
+    voice.connect(throat);
+    const gain = new GainNode(c, { gain: 0 });
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + seconds * 0.25);
+    gain.gain.linearRampToValueAtTime(level * 0.6, t + seconds * 0.6);
+    gain.gain.linearRampToValueAtTime(0.0001, t + seconds);
+    const open = 420 + Math.random() * 260;
+    for (const [from, until, q, loud] of [[open * 0.7, open, 5, 1.4], [1050, 1350 + Math.random() * 300, 7, 0.7]] as const) {
+      const mouth = new BiquadFilterNode(c, { type: 'bandpass', frequency: from, Q: q });
+      mouth.frequency.setValueAtTime(from, t);
+      mouth.frequency.linearRampToValueAtTime(until, t + seconds * 0.4);
+      mouth.frequency.linearRampToValueAtTime(from * 0.85, t + seconds);
+      throat.connect(mouth).connect(new GainNode(c, { gain: loud })).connect(gain);
+    }
+    gain.connect(to);
+    for (const source of [voice, rattle, breath]) {
+      source.start(t);
+      source.stop(t + seconds + 0.02);
+    }
+  }
+
+  private thud(speed: number, t: number): void {
+    const force = Math.min(1, speed / 12);
+    this.tone(t, 130, 40, 0.2, 0.9 * force, this.out);
+    this.burst(t, 0.13, 420, 'lowpass', 1.3 * force, this.out, 0.9);
+  }
+
+  /** A new wave: a low swell. */
+  private horn(t: number): void {
+    const mix = this.bus(0.4);
+    for (const [pitch, late] of [[55, 0], [82.4, 0.12], [58.3, 0.5]] as const) this.growl(t + late, 2.3, pitch, 0.8, mix, 0.94);
+    this.tone(t, 70, 32, 1.6, 0.9, mix);
+  }
+
+  private relief(t: number): void {
+    const mix = this.bus(0.16);
+    [220, 277.2, 329.6, 440].forEach((pitch, i) => this.tone(t + i * 0.13, pitch, pitch * 0.998, 1.4, 0.8, mix));
+  }
+
+  private death(t: number): void {
+    this.tone(t + 0.1, 92, 30, 1.8, 0.7, this.out);
+    for (const at of [0.35, 1.05, 1.95]) {
+      this.tone(t + at, 62, 40, 0.16, 0.8, this.out);
+      this.tone(t + at + 0.2, 55, 38, 0.14, 0.5, this.out);
+    }
   }
 
   private clink(t: number, level: number, to: AudioNode): void {

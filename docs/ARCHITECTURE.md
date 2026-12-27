@@ -1,6 +1,6 @@
 # Architecture
 
-Browser first-person shooter in TypeScript, Three.js and Vite. One rule shapes everything: **the simulation decides, everything else shows or asks.**
+Browser third-person shooter in TypeScript, Three.js and Vite. One rule shapes everything: **the simulation decides, everything else shows or asks.**
 
 ```
 keyboard/mouse -> PlayerCommand -> Simulation (60 Hz) -> PlayerState, CarState, SimEvent -> Renderer, HUD, Sound
@@ -14,7 +14,7 @@ polyhaven.com -> tools/fetch-assets -> public/assets/polyhaven -> Renderer
 | `src/config` | Speeds, limits, colours, sizes | any logic |
 | `src/core` | State machine, fixed-step loop, events | anything about this game |
 | `src/map` | Map format, validation, OpenStreetMap conversion | Three.js, DOM elements |
-| `src/sim` | Movement, driving, collisions, weapons; later health, bots | Three.js, DOM, clock, `Math.random` |
+| `src/sim` | Movement, driving, collisions, weapons, health, zombies, where the camera hangs | Three.js, DOM, clock, `Math.random` |
 | `src/render` | Three.js scene | game state (reads only) |
 | `src/input` | Keyboard and mouse to `PlayerCommand` | simulation |
 | `src/audio` | Sounds, made from `SimEvent` | simulation |
@@ -27,7 +27,7 @@ Folders for `net` and a `server` are added with their first feature.
 
 ## States
 
-`MENU -> LOADING -> PLAYING <-> PAUSED -> MENU`. `PLAYING -> GAME_OVER` is defined but nothing triggers it yet.
+`MENU -> LOADING -> PLAYING <-> PAUSED -> MENU`, and `PLAYING -> GAME_OVER` once a dead player has fallen.
 Each state's `enter` returns its own cleanup, and the machine always runs it on exit. That is what removes listeners, screens and the frame loop.
 A `GameSession` lives from LOADING until MENU. The `Renderer` lives as long as the page and only swaps map scenes.
 
@@ -64,7 +64,7 @@ The ground is level except for `hills` in the map: ovals with a middle, two radi
 
 ## Crouching
 
-Holding `Tab` crouches. The simulation owns it (`PlayerState.crouch`, 0 to 1), so hits can take it into account later; the camera only follows. There is no sprinting or jumping while crouched.
+Holding `Tab` crouches. The simulation owns it (`PlayerState.crouch`, 0 to 1), and hits take it into account; the camera only follows. There is no sprinting or jumping while crouched.
 
 ## Driving
 
@@ -90,7 +90,32 @@ Holding `Tab` crouches. The simulation owns it (`PlayerState.crouch`, 0 to 1), s
 - `render/viewModel.ts` draws the weapon in hand in the front slice of the depth range, so it never sinks into a wall; ambient occlusion skips that slice. `render/effects.ts` holds flashes, holes, smoke, casings and explosions in fixed pools.
 - Models: `npm run weapons:fetch` (SHA-256 checked) and `npm run assets:fetch`. `config/weaponModels.ts` says how each is turned, scaled and held. To check one: `tools/dev/weapons.js`.
 - Sounds are built from noise and tones (`config/sounds.ts`); there are no sound files.
-- There is nobody to hit yet. Damage, health and hit markers come with the characters. Cars show sparks but no holes, because their marks would have to move with them.
+- Cars show sparks but no holes, because their marks would have to move with them.
+
+## Health
+
+`sim/health.ts` turns bullets, blasts, crashes and zombie blows into lost percent; the numbers are in `config/health.ts`. `sim/body.ts` answers where a bullet meets a standing or crouching body (head, body, legs) and serves players and zombies alike. A crash is measured over three ticks, because a car loses its speed in more than one.
+
+## View from behind
+
+`sim/chase.ts` decides where the camera hangs (`config/chase.ts`), because the simulation needs it too: the crosshair lies on the camera's line, the gun does not, so each shot first asks what the crosshair touches and then fires there from the eyes. Walls push the camera in. `V` switches to the player's own eyes, a telescopic sight does so while it is raised, and drivers always look through the windscreen.
+
+## People
+
+- `config/people.ts` holds the skeleton, outfits and gait. `render/figure.ts` melts capsules into clothes, face and hair (`render/melt.ts`); no model files. `render/person.ts` moves the bones from the pose alone: feet stand still on the ground, hands reach for the weapon.
+- `PLAYER_OUTFIT` stands in until the friends' characters arrive. To check poses: `tools/dev/person.js`.
+
+## Zombies
+
+- `config/modes.ts` holds the four difficulties and everything zombies can do. `sim/horde.ts` runs waves, movement, blows and the score; `Simulation` has one only in that mode.
+- `sim/wayfinder.ts` floods the squares around the player about three times a second, and all zombies follow the same flood, so a bigger crowd costs almost nothing more. Whoever finds no way for some seconds is taken out and arrives elsewhere.
+- They arrive on streets the player can walk to, out of sight if possible. All randomness comes from the simulation's own generator, so the same commands give the same match.
+- `render/crowd.ts` draws each with one mesh and uses bodies again.
+- Free Roam is the same game without a horde. PvP is shown as coming soon: it needs a server (see [security](SECURITY.md)).
+
+## Entry screen
+
+`ui/menu.ts` is up at once; `app/menuFilm.ts` then plans camera rides along the longest clear streets of whatever map is loaded. The view built for the film is used for the first match, so starting takes a moment only. Texts are English; street and shop names stay as they are on the real signs.
 
 ## Picture
 

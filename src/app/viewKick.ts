@@ -1,4 +1,5 @@
 import { BLAST_VIEW } from '../config/gameConfig.ts';
+import { HURT_VIEW } from '../config/health.ts';
 import { GUNS, type GunId } from '../config/weapons.ts';
 
 /** How shots and explosions move the player's view. The recoil part also moves where the next bullet goes, because it is sent with the command. */
@@ -18,6 +19,11 @@ export class ViewKick {
 
   explosion(distance: number): void {
     this.shake = Math.max(this.shake, BLAST_VIEW.shake * Math.max(0, 1 - distance / BLAST_VIEW.reach) ** 2);
+  }
+
+  /** A blow to the body, given as a share of all health. */
+  hurt(share: number): void {
+    this.shake = Math.max(this.shake, HURT_VIEW.shake * Math.min(1, share));
   }
 
   step(dt: number): void {

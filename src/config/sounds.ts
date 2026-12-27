@@ -29,4 +29,6 @@ export const AUDIO = {
   speed: 343,
   /** Distance at which an explosion is half as loud. */
   blastHalf: 22,
+  /** The same for a groan. */
+  groanHalf: 9,
 } as const;

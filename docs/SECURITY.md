@@ -23,12 +23,14 @@ Status: **[x]** in the code now, **[ ]** required together with the feature name
 - [x] Built page has a Content-Security-Policy limiting scripts to our own files. No `eval`.
 - [x] Players see a generic error; details go to the console.
 - [ ] **Player names and chat:** length and character rules on the server.
+- [x] Saved settings (graphics, difficulty) are matched against the known values.
 - [ ] **Saved progress:** schema, version, fall back to defaults if damaged. A checksum in the browser detects corruption, not cheating.
 
 ## Cheating (server required)
 
 - [x] Commands are clamped inside the simulation: extra speed, NaN and wrong types have no effect.
 - [x] **Shooting:** the simulation owns fire rate, ammo, reach, pickups and what a bullet hits. Clients send "fire", never "hit".
+- [x] **Zombies:** their hits, kills and the score are counted in the simulation. The score is shown and not saved; a leaderboard would need a server.
 - [ ] **Online:** the server runs the simulation and counts ticks itself, so sending more commands does not move a player faster.
 - [ ] **Online:** send only opponents a player could see or hear, against wallhacks.
 - Not preventable in a browser: aim bots. Among friends, a kick button is the practical answer.

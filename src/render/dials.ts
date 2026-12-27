@@ -183,12 +183,12 @@ export function homeScreen(): THREE.Texture {
   c.fillStyle = back;
   c.fillRect(0, 0, 768, 432);
   c.textAlign = 'center';
-  c.direction = 'rtl';
+  c.direction = 'ltr';
   c.fillStyle = '#f0f3f6';
   c.font = '300 92px Arial, sans-serif';
-  c.fillText(new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }), 384, 130);
-  ([['ניווט', '#2f7fd6'], ['רדיו', '#d2632c'], ['טלפון', '#2f9e58'], ['הגדרות', '#6b7480']] as const).forEach(([name, colour], i) => {
-    const x = 654 - i * 180;
+  c.fillText(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), 384, 130);
+  ([['Maps', '#2f7fd6'], ['Radio', '#d2632c'], ['Phone', '#2f9e58'], ['Settings', '#6b7480']] as const).forEach(([name, colour], i) => {
+    const x = 114 + i * 180;
     c.fillStyle = colour;
     c.beginPath();
     c.roundRect(x - 58, 196, 116, 116, 24);

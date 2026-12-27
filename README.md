@@ -1,4 +1,6 @@
-# קרב שכונה
+# MyHood
+
+A browser shooter set in a real neighborhood: zombie waves in four difficulties, or free roam. PvP is planned.
 
 Requires Node.js 24.
 

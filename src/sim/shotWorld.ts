@@ -151,7 +151,7 @@ function carSolids(car: CarState, ground: number): Solid[] {
 }
 
 /** Where a ray crosses an upright cylinder of endless height: in and out. */
-function throughCircle(from: Vec3, dir: Vec3, [cx, cz]: Point, radius: number): [number, number] | null {
+export function throughCircle(from: Vec3, dir: Vec3, [cx, cz]: Point, radius: number): [number, number] | null {
   const a = dir[0] * dir[0] + dir[2] * dir[2];
   const [ox, oz] = [from[0] - cx, from[2] - cz];
   const c = ox * ox + oz * oz - radius * radius;

@@ -41,12 +41,12 @@ export interface GunSpec {
 
 export const GUNS: Readonly<Record<GunId, GunSpec>> = {
   pistol: {
-    name: 'אקדח 9 מ״מ', slot: 'side', automatic: false, rate: 420, magazine: 15, reserve: 45, maxReserve: 90, damage: 26, fullDamage: 20, range: 90, pellets: 1,
+    name: 'Pistol', slot: 'side', automatic: false, rate: 420, magazine: 15, reserve: 45, maxReserve: 90, damage: 26, fullDamage: 20, range: 90, pellets: 1,
     spread: { hip: 0.013, aim: 0.0035, moving: 0.012, bloom: 0.006, maxBloom: 0.03, settle: 0.3 },
     recoil: { up: 0.022, side: 0.006, recover: 9 }, reload: 1.7, equip: 0.35, aim: 0.14, zoom: 1.2,
   },
   uzi: {
-    name: 'עוזי', slot: 'long', automatic: true, rate: 600, magazine: 32, reserve: 96, maxReserve: 192, damage: 21, fullDamage: 22, range: 110, pellets: 1,
+    name: 'Uzi', slot: 'long', automatic: true, rate: 600, magazine: 32, reserve: 96, maxReserve: 192, damage: 21, fullDamage: 22, range: 110, pellets: 1,
     spread: { hip: 0.02, aim: 0.008, moving: 0.01, bloom: 0.004, maxBloom: 0.03, settle: 0.35 },
     recoil: { up: 0.0125, side: 0.007, recover: 6 }, reload: 2.1, equip: 0.45, aim: 0.18, zoom: 1.2,
   },
@@ -56,26 +56,26 @@ export const GUNS: Readonly<Record<GunId, GunSpec>> = {
     recoil: { up: 0.0155, side: 0.005, recover: 6 }, reload: 2.3, equip: 0.6, aim: 0.22, zoom: 1.35,
   },
   tavor: {
-    name: 'תבור', slot: 'long', automatic: true, rate: 850, magazine: 30, reserve: 90, maxReserve: 180, damage: 28, fullDamage: 50, range: 300, pellets: 1,
+    name: 'Tavor', slot: 'long', automatic: true, rate: 850, magazine: 30, reserve: 90, maxReserve: 180, damage: 28, fullDamage: 50, range: 300, pellets: 1,
     spread: { hip: 0.017, aim: 0.003, moving: 0.011, bloom: 0.0038, maxBloom: 0.026, settle: 0.32 },
     recoil: { up: 0.0135, side: 0.006, recover: 6.5 }, reload: 2.5, equip: 0.5, aim: 0.19, zoom: 1.35,
   },
   shotgun: {
-    name: 'רובה ציד', slot: 'long', automatic: false, rate: 72, magazine: 6, reserve: 18, maxReserve: 36, damage: 14, fullDamage: 9, range: 45, pellets: 9,
+    name: 'Shotgun', slot: 'long', automatic: false, rate: 72, magazine: 6, reserve: 18, maxReserve: 36, damage: 14, fullDamage: 9, range: 45, pellets: 9,
     spread: { hip: 0.045, aim: 0.034, moving: 0.006, bloom: 0, maxBloom: 0, settle: 0.3 },
     recoil: { up: 0.055, side: 0.012, recover: 6 }, reload: 0.55, oneByOne: true, equip: 0.6, aim: 0.22, zoom: 1.15,
   },
   sniper: {
-    name: 'רובה צלפים', slot: 'long', automatic: false, rate: 44, magazine: 5, reserve: 15, maxReserve: 30, damage: 95, fullDamage: 200, range: 600, pellets: 1,
+    name: 'Sniper Rifle', slot: 'long', automatic: false, rate: 44, magazine: 5, reserve: 15, maxReserve: 30, damage: 95, fullDamage: 200, range: 600, pellets: 1,
     spread: { hip: 0.05, aim: 0.0003, moving: 0.02, bloom: 0, maxBloom: 0, settle: 0.4 },
     recoil: { up: 0.05, side: 0.008, recover: 5 }, reload: 3, equip: 0.8, aim: 0.3, zoom: 4.5, scope: true,
   },
 };
 
 export const GRENADE = {
-  name: 'רימון',
+  name: 'Grenade',
   carry: 4,
-  damage: 130,
+  damage: 160,
   /** No damage beyond this. */
   radius: 9,
   fuse: 2.8,

@@ -1,0 +1,159 @@
+import * as THREE from 'three';
+import { PLAYER, VIEW } from '../config/gameConfig.ts';
+import { PALETTE } from '../config/palette.ts';
+import { DEFAULT_QUALITY, QUALITY, type QualityName } from '../config/quality.ts';
+import type { GameMap } from '../map/types.ts';
+import { loadAssets, type Assets } from './assets.ts';
+import type { Cockpit } from './cockpit.ts';
+import { MapView } from './mapView.ts';
+import { lean } from './meshBuilder.ts';
+import { Post } from './post.ts';
+
+export interface CameraPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  /** Height of the eyes above the feet; standing upright when left out. */
+  eye?: number;
+  /** Set while driving: x, z and yaw are the car's, and the head turns inside it. */
+  car?: { index: number; steer: number; speed: number; headYaw: number; shake: number };
+}
+
+/**
+ * Draws the world. Reads poses and never changes game state.
+ * Lives as long as the app: a second WebGLRenderer on the same canvas would inherit stale GL state.
+ */
+export class Renderer {
+  private readonly gl: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(VIEW.fov, 1, VIEW.near, VIEW.far);
+  private readonly sun = new THREE.DirectionalLight(PALETTE.sun, VIEW.sunIntensity);
+  private readonly canvas: HTMLCanvasElement;
+  private readonly fog = new THREE.FogExp2(0xffffff, VIEW.fogDensity);
+  private assets: Promise<Assets> | null = null;
+  private sunDirection = new THREE.Vector3(0, 1, 0);
+  private readonly post = new Post();
+  private view: MapView | null = null;
+  private cockpit: { index: number; model: Cockpit } | null = null;
+  private quality: QualityName = DEFAULT_QUALITY;
+  private width = 0;
+  private height = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.gl.shadowMap.enabled = true;
+    this.gl.toneMapping = THREE.AgXToneMapping;
+    this.gl.toneMappingExposure = VIEW.exposure;
+    this.scene.fog = this.fog;
+    this.scene.environmentIntensity = VIEW.skyLight;
+    this.scene.backgroundIntensity = VIEW.skyBrightness;
+    this.camera.rotation.order = 'YXZ';
+    this.sun.castShadow = true;
+    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.bias = -0.0003;
+    const bounce = new THREE.HemisphereLight(PALETTE.haze, PALETTE.groundBounce, VIEW.groundBounce);
+    this.scene.add(this.sun, this.sun.target, bounce);
+  }
+
+  setQuality(quality: QualityName): void {
+    this.quality = quality;
+  }
+
+  async showMap(map: GameMap, signal: AbortSignal): Promise<void> {
+    // A failed download may be tried again; a finished one is kept for the next match.
+    this.assets ??= loadAssets().catch((cause: unknown) => {
+      this.assets = null;
+      throw cause;
+    });
+    const assets = await this.assets;
+    signal.throwIfAborted();
+
+    this.clearMap();
+    const quality = QUALITY[this.quality];
+    this.scene.background = assets.sky;
+    this.scene.environment = assets.sky;
+    this.sunDirection = assets.sunDirection;
+    this.fog.color.copy(assets.horizon).multiplyScalar(VIEW.skyBrightness * 0.8);
+    const r = quality.shadowRange;
+    Object.assign(this.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 320 });
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.shadow.mapSize.setScalar(quality.shadowMapSize);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.post.occlude = quality.occlusion;
+    this.view = new MapView(map, assets, quality);
+    this.scene.add(this.view.group);
+    this.width = 0; // apply the pixel ratio on the next draw
+  }
+
+  clearMap(): void {
+    this.leaveCar();
+    this.view?.dispose();
+    this.view = null;
+  }
+
+  draw(pose: CameraPose): void {
+    this.fitToWindow();
+    if (pose.car) this.sitIn(pose, pose.car);
+    else {
+      this.leaveCar();
+      this.camera.position.set(pose.x, pose.y + (pose.eye ?? PLAYER.eyeHeight), pose.z);
+      this.camera.rotation.set(pose.pitch, pose.yaw, 0);
+    }
+    this.view?.update(pose.x, pose.z, performance.now() / 1000);
+    // The shadow box sits ahead of the player and follows in whole steps, so shadow edges do not shimmer.
+    const ahead = QUALITY[this.quality].shadowRange * 0.55;
+    const x = Math.round((pose.x - Math.sin(pose.yaw) * ahead) / 6) * 6;
+    const z = Math.round((pose.z - Math.cos(pose.yaw) * ahead) / 6) * 6;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x, 0, z).addScaledVector(this.sunDirection, 160);
+    this.post.render(this.gl, this.scene, this.camera);
+  }
+
+  /** Draws a car parked where the simulation left it. */
+  parkCar(index: number, at: { x: number; z: number; yaw: number }): void {
+    this.leaveCar();
+    this.view?.placeCar(index, { x: at.x, z: at.z, yaw: at.yaw });
+  }
+
+  private sitIn({ x, y, z, yaw, pitch }: CameraPose, car: NonNullable<CameraPose['car']>): void {
+    if (!this.view) return;
+    if (this.cockpit?.index !== car.index) {
+      this.leaveCar();
+      this.view.placeCar(car.index, null);
+      this.cockpit = { index: car.index, model: this.view.cockpit(car.index) };
+      this.scene.add(this.cockpit.model.group);
+    }
+    const up = this.view.up(x, z);
+    this.cockpit!.model.update([x, y, z], yaw, up, car.steer, car.speed, performance.now() / 1000);
+    this.cockpit!.model.eye(this.camera.position);
+    this.camera.rotation.set(pitch - car.shake, yaw + car.headYaw, 0);
+    this.camera.quaternion.premultiply(lean(up)); // the driver leans with the car
+  }
+
+  private leaveCar(): void {
+    this.cockpit?.model.dispose();
+    this.cockpit = null;
+  }
+
+  dispose(): void {
+    this.clearMap();
+    this.sun.dispose();
+    this.post.dispose();
+    this.gl.dispose();
+  }
+
+  private fitToWindow(): void {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    if (w === this.width && h === this.height) return;
+    this.width = w;
+    this.height = h;
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[this.quality].pixelRatio));
+    this.gl.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  }
+}

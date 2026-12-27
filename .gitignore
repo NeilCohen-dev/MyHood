@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+# Personal data: the real neighborhood and, later, friends' names and photos
+private/
+public/maps/local/
+public/friends/local/
+# Downloaded by `npm run assets:fetch`
+public/assets/polyhaven/
+# Made by `npm run cars:build`
+public/assets/cars/

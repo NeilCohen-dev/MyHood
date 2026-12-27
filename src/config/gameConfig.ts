@@ -1,0 +1,88 @@
+/** Every tunable gameplay number lives here. Units: metres, seconds, radians. */
+export const SIM = {
+  tickRate: 60,
+  /** Longest frame the loop will try to catch up on (e.g. after a tab switch). */
+  maxFrameSeconds: 0.25,
+} as const;
+
+export const PLAYER = {
+  radius: 0.4,
+  eyeHeight: 1.65,
+  crouchEyeHeight: 0.95,
+  /** Seconds to go all the way down or up. */
+  crouchTime: 0.18,
+  walkSpeed: 5,
+  sprintSpeed: 8.5,
+  crouchSpeed: 2.4,
+  acceleration: 50,
+  airAcceleration: 12,
+  jumpSpeed: 5,
+  gravity: 14,
+  maxPitch: Math.PI / 2 - 0.02,
+} as const;
+
+export const TREE = { trunkRadius: 0.28 } as const;
+export const POST_RADIUS = 0.16;
+/** Collision box shared by every parked car. */
+export const CAR = { length: 4.4, width: 1.8 } as const;
+
+/** Speeds follow the player's, so tuning running also tunes driving. */
+export const VEHICLE = {
+  maxSpeed: PLAYER.sprintSpeed * 2.5,
+  reverseSpeed: 6,
+  acceleration: 8,
+  reverseAcceleration: 5,
+  braking: 16,
+  handbrake: 20,
+  /** Slowing down with no pedal pressed. */
+  coasting: 2.2,
+  maxSteer: 0.6,
+  /** How fast the front wheels turn, radians per second. */
+  steerRate: 1.7,
+  /** Sideways acceleration the tyres can hold. */
+  sideGrip: 8,
+  wheelbase: 2.6,
+  /** Distance of the rear axle behind the middle. */
+  rearAxle: 1.3,
+  /** The car collides as three circles along its length. */
+  hull: [-1.3, 0, 1.3],
+  hullRadius: CAR.width / 2,
+  longestStep: 0.3,
+  /** How close to a car the player must stand to get in. */
+  reach: 1.4,
+  /** Getting out is possible below this speed. */
+  exitSpeed: 1.5,
+  /** Where the driver gets out: metres to the right and ahead of the middle, best first. */
+  exits: [[-1.45, 0.1], [1.45, 0.1], [0, -2.75], [0, 2.75]],
+  /** How far the driver can turn their head to either side. */
+  headTurn: 2.3,
+} as const;
+
+/** What the driver sees and feels. */
+export const CAR_VIEW = {
+  /** Turns of the steering wheel for every turn of the front wheels. */
+  steeringRatio: 5,
+  /** Camera nod per metre per second lost in a crash, radians. */
+  shakePerSpeed: 0.012,
+  maxShake: 0.12,
+  shakeFade: 7,
+} as const;
+
+export const INPUT = { mouseSensitivity: 0.0022 } as const;
+
+export const VIEW = {
+  fov: 72,
+  near: 0.15,
+  far: 1200,
+  fogDensity: 0.0022,
+  exposure: 1.42,
+  /** Developing the picture: below 1 is duller than the raw colours, contrast above 1 is deeper. */
+  saturation: 1.24,
+  contrast: 1.42,
+  sunIntensity: 6.2,
+  skyLight: 0.62,
+  /** Brightness of the visible sky only. */
+  skyBrightness: 1.5,
+  /** Sunlight thrown back by the ground; without it shaded walls go black. */
+  groundBounce: 1.8,
+} as const;

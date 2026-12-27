@@ -1,0 +1,297 @@
+{
+ "version": 5,
+ "hills": [],
+ "name": "שכונת דמה",
+ "attribution": "",
+ "halfSize": 80,
+ "spawn": [
+  0,
+  0
+ ],
+ "buildings": [
+  {
+   "id": "demo/1",
+   "footprint": [
+    [
+     10,
+     -30
+    ],
+    [
+     34,
+     -30
+    ],
+    [
+     34,
+     -14
+    ],
+    [
+     10,
+     -14
+    ]
+   ],
+   "height": 6.3,
+   "roof": "tiled",
+   "wall": "stone",
+   "base": 0,
+   "floors": 2,
+   "style": "home"
+  },
+  {
+   "id": "demo/2",
+   "footprint": [
+    [
+     -34,
+     -30
+    ],
+    [
+     -10,
+     -30
+    ],
+    [
+     -10,
+     -14
+    ],
+    [
+     -34,
+     -14
+    ]
+   ],
+   "height": 6,
+   "roof": "tiled",
+   "wall": "plaster",
+   "base": 0,
+   "floors": 2,
+   "style": "home"
+  },
+  {
+   "id": "demo/3",
+   "footprint": [
+    [
+     12,
+     14
+    ],
+    [
+     40,
+     14
+    ],
+    [
+     40,
+     24
+    ],
+    [
+     26,
+     24
+    ],
+    [
+     26,
+     34
+    ],
+    [
+     12,
+     34
+    ]
+   ],
+   "height": 12,
+   "roof": "flat",
+   "wall": "stone",
+   "base": 0,
+   "floors": 4,
+   "style": "home"
+  }
+ ],
+ "roads": [
+  {
+   "name": "רחוב ראשי",
+   "kind": "main",
+   "points": [
+    [
+     -80,
+     0
+    ],
+    [
+     80,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "רחוב צדדי",
+   "kind": "street",
+   "points": [
+    [
+     0,
+     -80
+    ],
+    [
+     0,
+     80
+    ]
+   ]
+  }
+ ],
+ "areas": [
+  {
+   "name": "גן הדמה",
+   "kind": "park",
+   "polygon": [
+    [
+     -50,
+     14
+    ],
+    [
+     -12,
+     14
+    ],
+    [
+     -12,
+     50
+    ],
+    [
+     -50,
+     50
+    ]
+   ]
+  }
+ ],
+ "trees": [
+  {
+   "at": [
+    -20,
+    22
+   ],
+   "height": 7,
+   "kind": "leafy"
+  },
+  {
+   "at": [
+    -36,
+    30
+   ],
+   "height": 7,
+   "kind": "sparse"
+  },
+  {
+   "at": [
+    -24,
+    42
+   ],
+   "height": 7,
+   "kind": "cypress"
+  },
+  {
+   "at": [
+    8,
+    -10
+   ],
+   "height": 7,
+   "kind": "leafy"
+  },
+  {
+   "at": [
+    -8,
+    10
+   ],
+   "height": 7,
+   "kind": "leafy"
+  }
+ ],
+ "barriers": [
+  {
+   "from": [
+    12,
+    -7
+   ],
+   "to": [
+    30,
+    -7
+   ],
+   "height": 1.2,
+   "kind": "fieldStone"
+  },
+  {
+   "from": [
+    -30,
+    -7
+   ],
+   "to": [
+    -12,
+    -7
+   ],
+   "height": 1.6,
+   "kind": "hedge"
+  }
+ ],
+ "cars": [
+  {
+   "at": [
+    20,
+    3
+   ],
+   "yaw": 1.57,
+   "kind": "hatch"
+  },
+  {
+   "at": [
+    28,
+    3
+   ],
+   "yaw": 1.57,
+   "kind": "suv"
+  },
+  {
+   "at": [
+    -20,
+    3
+   ],
+   "yaw": 1.57,
+   "kind": "van"
+  }
+ ],
+ "powerLines": [
+  [
+   [
+    -60,
+    -4.8
+   ],
+   [
+    -26,
+    -4.8
+   ],
+   [
+    8,
+    -4.8
+   ],
+   [
+    42,
+    -4.8
+   ]
+  ]
+ ],
+ "lamps": [
+  [
+   40,
+   4.8
+  ]
+ ],
+ "backdrop": [],
+ "boundary": [
+  [
+   -80,
+   -80
+  ],
+  [
+   80,
+   -80
+  ],
+  [
+   80,
+   80
+  ],
+  [
+   -80,
+   80
+  ]
+ ],
+ "fixtures": [],
+ "shopfronts": []
+}

@@ -1,0 +1,45 @@
+/** Tints multiply the photographed materials, so they stay close to white. */
+export const PALETTE = {
+  booth: 0x1f5c9e,
+  groundBounce: 0xe0c8a2,
+  /** Light scattered by sunlit walls and haze; keeps shaded plaster warm instead of blue. */
+  haze: 0x8f7f68,
+  sun: 0xfff0d8,
+  plaster: [0xf7efe0, 0xefe2c8, 0xfaf6ee, 0xe9d3b0, 0xe8dccb, 0xd99a6c],
+  stone: [0xfff7ea, 0xf8ecd8, 0xf2ebdf],
+  roofTiles: [0xb89484, 0xa58273, 0xc49c86],
+  /** Turns the photographed red tiles grey, so it goes past white. */
+  slateRoof: [0.19, 0.6, 1.45],
+  flatRoof: 0xd9d6ce,
+  metalRoof: [0xe6e4dc, 0xb9bdbd, 0xc9b79a, 0x9aa39c],
+  trim: 0xf4f1ea,
+  door: [0x5a3a24, 0x6d4a2f, 0x3d4a52, 0xe9e6de],
+  shutter: 0xeeeae0,
+  leaves: [0x5d7346, 0x4b6239, 0x6c7a4a],
+  shrubs: [0x4c6539, 0x40583a, 0x66754a, 0x596c40, 0x8c4a68, 0x7d7d4c],
+  cypress: 0x48613c,
+  sparse: 0x8b9478,
+  autumn: [0xb0903f, 0x96903f, 0xa8773a],
+  pine: 0x4d5f3c,
+  darkPanel: 0x3a3d40,
+  panel: 0xf3f1ea,
+  /** Lamp posts here are teal below and olive above. */
+  lampPost: 0x2c6660,
+  lampPostTop: 0x7d8468,
+  railing: 0x2c6a50,
+  bin: 0x2f5b3c,
+  fieldStone: 0xe6e0d2,
+  kerb: [0xb9b5aa, 0xf4f2ec],
+  kerbRed: 0xb23a30,
+  cars: [0xf4f4f2, 0xf0f0ee, 0xc3c7cb, 0xa7acb1, 0x7f858b, 0x4b5056, 0x2a2d31, 0x1d1f22, 0x7d1f22, 0x24405f, 0xb9b4a6],
+  /** Shared blocks of the 1970s: sprayed cream and sand plaster, crossed by painted concrete bands. */
+  blockWall: [0xdcc59a, 0xcdb184, 0xd8bd8c, 0xcbb693, 0xe0cfae],
+  blockBand: [0xeee4cc, 0xb27a56, 0xc3a878, 0xe6d9bd],
+  blockPanel: [0xf4efe2, 0xf4efe2, 0xe3d6bd, 0xcfd8d6],
+  shopWall: 0xe2cfa6,
+  shopSign: 0xb3261e,
+  rubber: 0x8a4f3c,
+  islandKerb: [0xf0eee8, 0x8a3f36],
+  /** Minimap only. */
+  plan: { ground: 0xb9ad86, path: 0xd1c4a8, building: 0x8a5a44, area: { park: 0x7fa65a, pitch: 0x4f9a63, parking: 0x7d7f83, playground: 0xc98a5a, plaza: 0xcdb7a0, island: 0x7fa65a, lawn: 0x7fa65a, dirt: 0xb59a72, orchard: 0x98a066 } },
+} as const;

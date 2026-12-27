@@ -14,5 +14,10 @@ export const TEXTURE_SETS = {
 export type TextureName = keyof typeof TEXTURE_SETS;
 
 export const SKY = { id: 'kloofendal_43d_clear_puresky', resolution: '4k' } as const;
-export const COVERED_CAR = { id: 'covered_car', resolution: '1k' } as const;
+/** Whole models, by the folder they are kept in. */
+export const MODELS = {
+  coveredCar: { id: 'covered_car', resolution: '1k' },
+  pistol: { id: 'service_pistol', resolution: '1k' },
+  sniper: { id: 'bolt_action_rifle_7_62', resolution: '1k' },
+} as const;
 export const ASSET_ROOT = 'assets/polyhaven';

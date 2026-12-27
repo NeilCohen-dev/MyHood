@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
-import { ASSET_ROOT, COVERED_CAR, SKY, TEXTURE_SETS } from '../src/config/assetList.ts';
+import { ASSET_ROOT, MODELS, SKY, TEXTURE_SETS } from '../src/config/assetList.ts';
 
 const OUT = join('public', ASSET_ROOT);
 const HEADERS = { 'User-Agent': 'cc0-asset-fetch/0.1' };
@@ -44,10 +44,10 @@ await Promise.all([
     }
   }),
   listing(SKY.id).then((files) => void jobs.push({ file: files.hdri[SKY.resolution].hdr, to: 'sky.hdr' })),
-  listing(COVERED_CAR.id).then((files) => {
-    const model = files.gltf[COVERED_CAR.resolution].gltf;
-    jobs.push({ file: model, to: 'coveredCar/model.gltf' });
-    for (const [name, file] of Object.entries(model.include)) jobs.push({ file: file as RemoteFile, to: `coveredCar/${name}` });
+  ...Object.entries(MODELS).map(async ([folder, { id, resolution }]) => {
+    const model = (await listing(id)).gltf[resolution].gltf;
+    jobs.push({ file: model, to: `${folder}/model.gltf` });
+    for (const [name, file] of Object.entries(model.include)) jobs.push({ file: file as RemoteFile, to: `${folder}/${name}` });
   }),
 ]);
 

@@ -98,5 +98,5 @@ if (map.buildings.length === 0) throw new Error('No buildings found here; check 
 await mkdir('public/maps/local', { recursive: true });
 await writeFile(OUTPUT, JSON.stringify(map));
 console.log(
-  `${OUTPUT}: ${map.buildings.length} buildings, ${map.backdrop.length} beyond the edge, ${map.roads.length} road pieces, ${map.trees.length} trees, ${map.barriers.length} garden walls, ${map.cars.length} cars, ${map.powerLines.length} power lines, ${map.lamps.length} lamps, ${map.fixtures.length} fixtures`,
+  `${OUTPUT}: ${map.buildings.length} buildings, ${map.backdrop.length} beyond the edge, ${map.roads.length} road pieces, ${map.trees.length} trees, ${map.barriers.length} garden walls, ${map.cars.length} cars, ${map.powerLines.length} power lines, ${map.lamps.length} lamps, ${map.fixtures.length} fixtures, ${map.weapons.length} weapons`,
 );

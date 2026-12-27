@@ -12,7 +12,13 @@ await renderer.showMap(map, signal);
 window.probe = {
   map,
   renderer,
-  draw: (x, z, yaw, pitch = 0, y = 0) => renderer.draw({ x, y, z, yaw, pitch }),
+  /** Set to { weapon: 'm16', aim: 0, state: 'ready', progress: 0, speed: 0, running: false } to hold something. */
+  hands: undefined,
+  /** Things on the ground, from a Simulation. */
+  pickups: undefined,
+  draw(x, z, yaw, pitch = 0, y = 0) {
+    renderer.draw({ x, y, z, yaw, pitch, hands: this.hands, pickups: this.pickups });
+  },
   /** Average milliseconds per frame, waiting for the graphics card each time. */
   time(x, z, yaw, frames = 40) {
     const gl = canvas.getContext('webgl2');

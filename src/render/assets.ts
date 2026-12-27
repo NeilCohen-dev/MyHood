@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { CABIN_FILE } from '../config/cabin.ts';
 import { CAR_ASSET_ROOT, CAR_LEVELS, CAR_MODEL_NAMES, CAR_PARTS, type CarModelName, type CarPart } from '../config/carModels.ts';
+import type { WeaponId } from '../config/weapons.ts';
+import { loadWeapons, type WeaponMeshes } from './weaponModels.ts';
 import { ASSET_ROOT, TEXTURE_SETS, type TextureName } from '../config/assetList.ts';
 
 export interface TextureSet {
@@ -24,6 +26,7 @@ export interface Assets {
   cars: Record<CarModelName, CarLevels>;
   /** The inside of the driven car, a shape for every finish. */
   cabin: ReadonlyMap<string, THREE.BufferGeometry>;
+  weapons: Record<WeaponId, WeaponMeshes>;
 }
 
 /** The shapes of one car model at each distance. */
@@ -39,7 +42,7 @@ export async function loadAssets(): Promise<Assets> {
     return texture;
   };
   const names = Object.keys(TEXTURE_SETS) as TextureName[];
-  const [sets, sky, car, cars, cabin] = await Promise.all([
+  const [sets, sky, car, cars, cabin, weapons] = await Promise.all([
     Promise.all(names.map(async (name) => {
       const [color, normal, arm] = await Promise.all([
         load(`${name}/color.jpg`, true), load(`${name}/normal.jpg`, false), load(`${name}/arm.jpg`, false),
@@ -50,6 +53,7 @@ export async function loadAssets(): Promise<Assets> {
     new GLTFLoader().loadAsync(`${ASSET_ROOT}/coveredCar/model.gltf`),
     Promise.all(CAR_MODEL_NAMES.map(async (name) => [name, await loadCar(name)] as const)),
     new GLTFLoader().loadAsync(`${CAR_ASSET_ROOT}/${CABIN_FILE}`),
+    loadWeapons(),
   ]);
   sky.mapping = THREE.EquirectangularReflectionMapping;
   const coveredCar: THREE.Mesh[] = [];
@@ -65,6 +69,7 @@ export async function loadAssets(): Promise<Assets> {
     coveredCar,
     cars: Object.fromEntries(cars) as Assets['cars'],
     cabin: new Map(cabin.scene.children.flatMap((o) => (o instanceof THREE.Mesh ? [[o.name, o.geometry] as const] : []))),
+    weapons,
   };
 }
 

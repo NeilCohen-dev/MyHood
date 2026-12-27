@@ -13,7 +13,8 @@
     "test": "vitest run",
     "map:import": "node tools/import-map.ts",
     "assets:fetch": "node tools/fetch-assets.ts",
-    "cars:build": "node tools/build-cars.ts"
+    "cars:build": "node tools/build-cars.ts",
+    "weapons:fetch": "node tools/fetch-weapons.ts"
   },
   "dependencies": {
     "three": "^0.188.0"

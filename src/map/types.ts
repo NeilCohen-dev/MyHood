@@ -1,3 +1,5 @@
+import type { WeaponId } from '../config/weapons.ts';
+
 /** Local metres around the map centre. x grows east, z grows south. */
 export type Point = readonly [x: number, z: number];
 
@@ -26,6 +28,15 @@ export const FIXTURE_KINDS = [
   'canopy', 'playhouse', 'awning', 'planter', 'jar', 'picnic', 'disabledBay', 'crossing', 'porch', 'courtShade', 'sail', 'reservoir', 'booth',
 ] as const;
 export type FixtureKind = (typeof FIXTURE_KINDS)[number];
+
+/** A weapon lying in the world. */
+export interface WeaponSpot {
+  kind: WeaponId;
+  at: Point;
+  yaw: number;
+  /** Height above the ground, for the top of a bench or a table. */
+  up: number;
+}
 
 export interface Building {
   id: string;
@@ -94,7 +105,7 @@ export interface Shopfront {
   text: string;
 }
 
-export const MAP_VERSION = 5;
+export const MAP_VERSION = 6;
 export interface GameMap {
   version: typeof MAP_VERSION;
   name: string;
@@ -118,4 +129,5 @@ export interface GameMap {
   fixtures: Fixture[];
   shopfronts: Shopfront[];
   hills: Hill[];
+  weapons: WeaponSpot[];
 }

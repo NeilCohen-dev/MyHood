@@ -1,7 +1,12 @@
 import { PLAYER, VEHICLE } from '../config/gameConfig.ts';
+import { COMBAT, GRENADE, GUNS, SLOTS, type GunId, type WeaponId } from '../config/weapons.ts';
 import { groundHeight } from '../map/terrain.ts';
 import type { GameMap } from '../map/types.ts';
+import { Arsenal, type ArsenalEvent } from './arsenal.ts';
 import { CollisionWorld } from './collision.ts';
+import { moveGrenade, type LiveGrenade } from './grenades.ts';
+import { hasRoom, Pickups, type Pickup } from './pickups.ts';
+import { ShotWorld, type RayHit, type Vec3 } from './shotWorld.ts';
 import { driveCar, type CarState } from './vehicle.ts';
 
 /** All a player may ask for in one tick. Online, this is the only thing a client sends. */
@@ -20,7 +25,30 @@ export interface PlayerCommand {
   crouch: boolean;
   /** Gets into the nearest car or out of it, once for every press. */
   use: boolean;
+  fire: boolean;
+  /** Held to raise the gun to the eye. */
+  aim: boolean;
+  /** Picks up the weapon in reach, once for every press; reloads when there is none. */
+  take: boolean;
+  /** Number of the slot to take in hand, from 1; 0 keeps the current one. */
+  slot: number;
+  /** -1 or 1 steps through the weapons. */
+  cycle: number;
 }
+
+/** Asks for nothing. */
+export const IDLE: PlayerCommand = {
+  strafe: 0, forward: 0, yaw: 0, pitch: 0, jump: false, sprint: false, crouch: false, use: false, fire: false, aim: false, take: false, slot: 0, cycle: 0,
+};
+
+/** What happened during one tick, for everything that shows or sounds. */
+export type SimEvent =
+  | Exclude<ArsenalEvent, { type: 'shot' | 'throw' }>
+  | { type: 'shot'; gun: GunId; from: Vec3; hits: RayHit[]; /** Where bullets that met nothing were heading. */ misses: Vec3[] }
+  | { type: 'throw' }
+  | { type: 'pickup'; weapon: WeaponId }
+  | { type: 'bounce'; at: Vec3; speed: number }
+  | { type: 'explosion'; at: Vec3 };
 
 export interface PlayerState {
   x: number;
@@ -50,6 +78,11 @@ export function sanitizeCommand(raw: PlayerCommand): PlayerCommand {
     sprint: raw.sprint === true,
     crouch: raw.crouch === true,
     use: raw.use === true,
+    fire: raw.fire === true,
+    aim: raw.aim === true,
+    take: raw.take === true,
+    slot: Math.trunc(finite(raw.slot, SLOTS.length)),
+    cycle: Math.trunc(finite(raw.cycle, 1)),
   };
 }
 
@@ -62,7 +95,16 @@ export class Simulation {
   driving: number | null = null;
   /** Speed lost in a crash during the last tick, metres per second. */
   impact = 0;
+  readonly arsenal = new Arsenal();
+  readonly grenades: LiveGrenade[] = [];
+  /** Cleared at the start of every tick. */
+  readonly events: SimEvent[] = [];
+  private readonly shots: ShotWorld;
+  private readonly floor: Pickups;
   private useHeld = false;
+  private takeHeld = false;
+  private grenadeId = 0;
+  private randomState = 0x2f6e2b1;
   private readonly ground: (x: number, z: number) => number;
 
   constructor(map: GameMap) {
@@ -71,16 +113,124 @@ export class Simulation {
     this.ground = (x, z) => groundHeight(map.hills, x, z);
     this.player = { x, y: this.ground(x, z), z, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, crouch: 0 };
     this.cars = map.cars.map(({ at, yaw, kind }) => ({ kind, x: at[0], z: at[1], yaw, speed: 0, steer: 0 }));
+    this.shots = new ShotWorld(map, this.cars);
+    this.floor = new Pickups(map);
   }
 
   step(raw: PlayerCommand, dt: number): void {
     const command = sanitizeCommand(raw);
     this.impact = 0;
+    this.events.length = 0;
+    this.moveGrenades(dt);
+    this.floor.step(dt);
     const pressed = command.use && !this.useHeld;
     this.useHeld = command.use;
     if (pressed && (this.driving === null ? this.getIn() : this.getOut(command.yaw))) return;
-    if (this.driving === null) this.walk(command, dt);
-    else this.drive(this.cars[this.driving]!, command, dt);
+    const taking = command.take && !this.takeHeld;
+    this.takeHeld = command.take;
+    if (this.driving !== null) return this.drive(this.cars[this.driving]!, command, dt);
+    this.walk(command, dt);
+    this.fight(command, taking, dt);
+  }
+
+  get pickups(): readonly Pickup[] {
+    return this.floor.all;
+  }
+
+  /** The weapon R would pick up from here, and whether the player has room for it. */
+  pickupInReach(): { pickup: Pickup; room: boolean } | null {
+    if (this.driving !== null) return null;
+    const { x, y, z } = this.player;
+    const eye = this.eye();
+    const pickup = this.floor.nearest(x, y, z, (p) => {
+      const to: Vec3 = [p.x - eye[0], p.y + 0.12 - eye[1], p.z - eye[2]];
+      const d = Math.hypot(...to);
+      return d < 1e-6 || !this.shots.raycast(eye, [to[0] / d, to[1] / d, to[2] / d], d);
+    });
+    return pickup && { pickup, room: hasRoom(pickup, this.arsenal) };
+  }
+
+  /** Half-angle of the cone the next bullet may land in. */
+  spread(): number {
+    const { vx, vz, grounded } = this.player;
+    return this.arsenal.spread(grounded ? Math.min(1, Math.hypot(vx, vz) / PLAYER.walkSpeed) : 1.6);
+  }
+
+  private eye(): Vec3 {
+    const { x, y, z, crouch } = this.player;
+    return [x, y + PLAYER.eyeHeight + (PLAYER.crouchEyeHeight - PLAYER.eyeHeight) * crouch, z];
+  }
+
+  private fight(command: PlayerCommand, taking: boolean, dt: number): void {
+    const found = taking ? this.pickupInReach() : null;
+    if (found?.room && this.arsenal.state !== 'throwing' && this.floor.take(found.pickup, this.arsenal, this.player)) {
+      this.events.push({ type: 'pickup', weapon: found.pickup.weapon });
+    }
+    const slot = SLOTS[command.slot - 1] ?? null;
+    for (const event of this.arsenal.step({ fire: command.fire, aim: command.aim, reload: taking && !found?.room, slot, cycle: command.cycle }, dt)) {
+      if (event.type === 'shot') this.shoot(event.gun);
+      else if (event.type === 'throw') this.throwGrenade();
+      else this.events.push(event);
+    }
+  }
+
+  private shoot(gun: GunId): void {
+    const { pellets, range } = GUNS[gun];
+    const from = this.eye();
+    const cone = this.spread();
+    const hits: RayHit[] = [];
+    const misses: Vec3[] = [];
+    for (let i = 0; i < pellets; i++) {
+      // Even over the disc, so shots do not gather in the middle.
+      const off = Math.sqrt(this.random()) * cone;
+      const dir = this.direction(this.random() * Math.PI * 2, off);
+      const hit = this.shots.raycast(from, dir, range);
+      if (hit) hits.push(hit);
+      else misses.push([from[0] + dir[0] * range, from[1] + dir[1] * range, from[2] + dir[2] * range]);
+    }
+    this.events.push({ type: 'shot', gun, from, hits, misses });
+  }
+
+  private throwGrenade(): void {
+    this.events.push({ type: 'throw' });
+    if (this.grenades.length >= GRENADE.maxLive) return;
+    const dir = this.direction(Math.PI / 2, GRENADE.lift);
+    const from = this.eye();
+    // The hand is in front of the eye, but never on the other side of a wall.
+    const wall = this.shots.raycast(from, dir, 0.5);
+    const reach = wall ? Math.max(0, wall.distance - GRENADE.size * 2) : 0.5;
+    const { vx, vz } = this.player;
+    this.grenades.push({
+      id: this.grenadeId++, at: [from[0] + dir[0] * reach, from[1] + dir[1] * reach, from[2] + dir[2] * reach],
+      velocity: [dir[0] * GRENADE.speed + vx, dir[1] * GRENADE.speed, dir[2] * GRENADE.speed + vz], fuse: GRENADE.fuse, resting: false,
+    });
+  }
+
+  private moveGrenades(dt: number): void {
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const g = this.grenades[i]!;
+      const speed = moveGrenade(g, this.shots, dt);
+      if (speed > 0.8) this.events.push({ type: 'bounce', at: [...g.at], speed });
+      if (g.fuse > 0) continue;
+      this.grenades.splice(i, 1);
+      this.events.push({ type: 'explosion', at: [...g.at] });
+    }
+  }
+
+  /** Where the player looks, turned by `off` towards `around` (0 is right, a quarter turn is up). */
+  private direction(around: number, off: number): Vec3 {
+    const { yaw, pitch } = this.player;
+    const [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
+    const [right, up, ahead] = [Math.cos(around) * Math.sin(off), Math.sin(around) * Math.sin(off), Math.cos(off)];
+    return [cy * right + sy * sp * up - sy * cp * ahead, cp * up + sp * ahead, -sy * right + cy * sp * up - cy * cp * ahead];
+  }
+
+  /** Repeatable 0..1 numbers (mulberry32), so the same commands always give the same shots. */
+  private random(): number {
+    this.randomState = (this.randomState + 0x6d2b79f5) | 0;
+    let t = Math.imul(this.randomState ^ (this.randomState >>> 15), 1 | this.randomState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
   /** The car the player could get into from here. */
@@ -112,6 +262,7 @@ export class Simulation {
       return false;
     }
     this.driving = index;
+    this.arsenal.putAway();
     Object.assign(p, { x: car.x, y: this.ground(car.x, car.z), z: car.z, vx: 0, vy: 0, vz: 0, yaw: car.yaw, pitch: 0, crouch: 0 });
     return true;
   }
@@ -156,7 +307,11 @@ export class Simulation {
     const step = dt / PLAYER.crouchTime;
     p.crouch = command.crouch ? Math.min(1, p.crouch + step) : Math.max(0, p.crouch - step);
 
-    const speed = command.crouch ? PLAYER.crouchSpeed : command.sprint && command.forward > 0 ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+    // Nobody shoots or aims while running.
+    const armed = this.arsenal.gun !== null;
+    const speed = command.crouch ? PLAYER.crouchSpeed
+      : command.aim && armed ? COMBAT.aimWalkSpeed
+      : command.sprint && command.forward > 0 && !(command.fire && armed) ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
     const sin = Math.sin(p.yaw);
     const cos = Math.cos(p.yaw);
     // Walking diagonally is not faster than walking straight.

@@ -11,9 +11,31 @@ body { margin: 0; overflow: hidden; background: #16202a; color: #fff; }
 .screen button.quiet { margin-top: 0; padding: 9px 24px; background: transparent; color: #fff; font-size: 16px; text-decoration: underline; }
 .screen button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(0 0 0 / 55%); }
+[hidden] { display: none !important; }
+.crosshair i { display: none; position: absolute; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); }
+.crosshair.armed { width: 2px; height: 2px; margin: -1px; }
+.crosshair.armed i { display: block; }
+.crosshair .up, .crosshair .down { left: 0; width: 2px; height: 9px; }
+.crosshair .left, .crosshair .right { top: 0; width: 9px; height: 2px; }
+.crosshair .up { bottom: calc(100% + var(--gap, 6px)); }
+.crosshair .down { top: calc(100% + var(--gap, 6px)); }
+.crosshair .left { right: calc(100% + var(--gap, 6px)); }
+.crosshair .right { left: calc(100% + var(--gap, 6px)); }
+.scope { position: absolute; inset: 0; background:
+  linear-gradient(#000, #000) 50% 50% / 1.5px 86vh no-repeat, linear-gradient(#000, #000) 50% 50% / 86vh 1.5px no-repeat,
+  linear-gradient(#000, #000) 50% calc(50% + 32vh) / 5px 22vh no-repeat, linear-gradient(#000, #000) calc(50% - 32vh) 50% / 22vh 5px no-repeat, linear-gradient(#000, #000) calc(50% + 32vh) 50% / 22vh 5px no-repeat,
+  radial-gradient(circle at 50% 50%, transparent 0 38vh, rgb(0 0 0 / 55%) 41.5vh, #000 43vh); }
+.ammo { position: absolute; right: 18px; bottom: 210px; display: grid; justify-items: end; padding: 8px 16px; border-radius: 8px; background: rgb(12 18 24 / 72%); font-variant-numeric: tabular-nums; }
+.ammo div { direction: ltr; }
+.ammo b { font-size: 38px; line-height: 1.1; }
+.ammo span { font-size: 21px; color: #b9c4cd; }
+.ammo.low b { color: #ff8a70; }
+.ammo small { font-size: 14px; color: #d5dee6; }
+.ammo small:empty { display: none; }
+.hint.take { bottom: 126px; }
 .street { position: absolute; top: 18px; left: 50%; translate: -50%; padding: 7px 18px; border-radius: 6px; background: #1f5fa8; font-size: 18px; font-weight: 700; }
 .street:empty, .speed:empty, .hint:empty { display: none; }
 .speed { position: absolute; left: 18px; bottom: 44px; padding: 6px 18px; border-radius: 6px; background: rgb(12 18 24 / 72%); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hint { position: absolute; left: 50%; bottom: 84px; translate: -50%; padding: 6px 16px; border-radius: 6px; background: rgb(12 18 24 / 72%); font-size: 17px; }
 .minimap { position: absolute; right: 18px; bottom: 18px; width: 180px; height: 180px; border-radius: 8px; border: 2px solid rgb(255 255 255 / 75%); }
-.credit { position: absolute; left: 10px; bottom: 8px; padding: 2px 7px; border-radius: 4px; background: rgb(0 0 0 / 45%); font-size: 12px; direction: ltr; }
+.credit { position: absolute; left: 10px; bottom: 8px; padding: 2px 7px; border-radius: 4px; background: rgb(0 0 0 / 45%); font-size: 12px; direction: ltr; white-space: pre-line; text-align: left; }

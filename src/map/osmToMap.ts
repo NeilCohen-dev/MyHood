@@ -117,6 +117,7 @@ export function osmToMap(raw: unknown, source: MapSource, observed: ObservedStyl
     fixtures: [...(place?.fixtures ?? []), ...(place ? closeRoads(boundary, roads) : [])],
     shopfronts: place?.shopfronts ?? [],
     hills: place?.hills ?? [],
+    weapons: place?.weapons ?? [],
   };
 }
 

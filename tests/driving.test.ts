@@ -4,12 +4,12 @@ import { CAR, PLAYER, VEHICLE } from '../src/config/gameConfig.ts';
 import { depthInside, orientedBox, pointInPolygon } from '../src/map/geometry.ts';
 import type { Car, GameMap, Point } from '../src/map/types.ts';
 import { validateMap } from '../src/map/validateMap.ts';
-import { Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
+import { IDLE, Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
 
 const DT = 1 / 60;
 const LOCAL = 'public/maps/local/neighborhood.json';
 const demo = validateMap(JSON.parse(readFileSync('public/maps/demo.json', 'utf8')));
-const idle: PlayerCommand = { strafe: 0, forward: 0, yaw: 0, pitch: 0, jump: false, sprint: false, crouch: false, use: false };
+const idle = IDLE;
 const field = (extra: Partial<GameMap> = {}): GameMap => validateMap({
   ...demo, halfSize: 200, boundary: [[-140, -140], [140, -140], [140, 140], [-140, 140]], spawn: [-1.6, 100], roads: [], areas: [], fixtures: [], shopfronts: [],
   buildings: [], trees: [], barriers: [], cars: [{ at: [0, 100], yaw: 0, kind: 'hatch' } satisfies Car], lamps: [], powerLines: [], ...extra,

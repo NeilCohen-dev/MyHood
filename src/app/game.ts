@@ -1,9 +1,11 @@
+import { Sound } from '../audio/sound.ts';
 import { QUALITY, QUALITY_NAMES, type QualityName } from '../config/quality.ts';
 import { StateMachine } from '../core/fsm.ts';
 import { KeyboardMouse } from '../input/keyboardMouse.ts';
 import { loadMap } from '../map/loadMap.ts';
 import { Renderer } from '../render/renderer.ts';
 import { CAR_CREDITS } from '../config/carModels.ts';
+import { WEAPON_CREDITS } from '../config/weaponModels.ts';
 import { showScreen } from '../ui/screens.ts';
 import { GameSession } from './session.ts';
 import { loadQuality, saveQuality } from './settings.ts';
@@ -16,6 +18,7 @@ export class Game {
   private readonly renderer: Renderer;
   private readonly ui: HTMLElement;
   private readonly input: KeyboardMouse;
+  private readonly sound = new Sound();
   private session: GameSession | null = null;
   private error: string | null = null;
   private quality: QualityName = loadQuality();
@@ -44,6 +47,7 @@ export class Game {
   dispose(): void {
     this.fsm.dispose();
     this.endSession();
+    this.sound.dispose();
     this.renderer.dispose();
   }
 
@@ -53,8 +57,9 @@ export class Game {
     this.error = null;
     return showScreen(this.ui, {
       title: 'קרב שכונה',
-      credits: CAR_CREDITS,
-      lines: ['תנועה: WASD או חצים · מבט: עכבר', 'ריצה: Q או Shift · קפיצה: רווח · התכופפות: Tab · הפסקה: Esc', 'רכב: E ליד רכב כדי להיכנס ולצאת · W גז · S בלם ואחורה · A ו-D היגוי · רווח בלם יד'],
+      credits: `${CAR_CREDITS}\n${WEAPON_CREDITS}`,
+      lines: ['תנועה: WASD או חצים · מבט: עכבר', 'ריצה: Q או Shift · קפיצה: רווח · התכופפות: Tab · הפסקה: Esc', 'רכב: E ליד רכב כדי להיכנס ולצאת · W גז · S בלם ואחורה · A ו-D היגוי · רווח בלם יד',
+        'נשקים: R איסוף וטעינה · קליק שמאלי או F ירי · קליק ימני או C כוונת', '1 נשק ארוך · 2 אקדח · 3 או G רימון · גלגלת להחלפה'],
       error,
       actions: [
         { label: 'כניסה לשכונה', run: () => this.fsm.go('LOADING') },
@@ -75,6 +80,7 @@ export class Game {
 
   private enterLoading(): () => void {
     this.endSession();
+    this.sound.start();
     const abort = new AbortController();
     const removeScreen = showScreen(this.ui, { title: 'טוען את השכונה…' });
     loadMap(abort.signal)
@@ -83,7 +89,7 @@ export class Game {
         await this.renderer.showMap(map, abort.signal);
         if (abort.signal.aborted) return;
         this.input.yaw = this.input.pitch = 0;
-        this.session = new GameSession(this.renderer, this.ui, map, this.input);
+        this.session = new GameSession(this.renderer, this.ui, map, this.input, this.sound);
         this.fsm.go('PLAYING');
       })
       .catch((cause: unknown) => {
@@ -100,6 +106,7 @@ export class Game {
   }
 
   private enterPlaying(): () => void {
+    this.sound.start();
     const stopLoop = this.session!.run();
     const stopInput = this.input.activate(() => {
       if (this.fsm.can('PAUSED')) this.fsm.go('PAUSED');
@@ -111,6 +118,7 @@ export class Game {
   }
 
   private enterPaused(): () => void {
+    this.sound.pause();
     return showScreen(this.ui, {
       title: 'הפסקה',
       actions: [

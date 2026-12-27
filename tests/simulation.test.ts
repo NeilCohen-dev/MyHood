@@ -4,13 +4,13 @@ import { CAR, PLAYER } from '../src/config/gameConfig.ts';
 import { FIXTURES } from '../src/config/fixtures.ts';
 import { depthInside, distanceToPolyline, orientedBox, pointInPolygon } from '../src/map/geometry.ts';
 import { validateMap } from '../src/map/validateMap.ts';
-import { Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
+import { IDLE, Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
 
 const DT = 1 / 60;
 const LOCAL = 'public/maps/local/neighborhood.json';
 const load = (path: string) => validateMap(JSON.parse(readFileSync(path, 'utf8')));
 const demo = load('public/maps/demo.json');
-const idle: PlayerCommand = { strafe: 0, forward: 0, yaw: 0, pitch: 0, jump: false, sprint: false, crouch: false, use: false };
+const idle = IDLE;
 
 test('yaw 0 walks north at walking speed', () => {
   const sim = new Simulation(demo);
@@ -82,7 +82,7 @@ test.each([['demo', 'public/maps/demo.json'], ['local', LOCAL]])(
 
 test('a boundary with an inner corner holds the player on every side', () => {
   const boundary: [number, number][] = [[-20, -20], [20, -20], [20, 20], [0, 20], [0, 0], [-20, 0]];
-  const map = validateMap({ ...demo, boundary, spawn: [10, -10], buildings: [], trees: [], barriers: [], cars: [], lamps: [], powerLines: [] });
+  const map = validateMap({ ...demo, weapons: [], boundary, spawn: [10, -10], buildings: [], trees: [], barriers: [], cars: [], lamps: [], powerLines: [] });
   for (let turn = 0; turn < 16; turn++) {
     const sim = new Simulation(map);
     for (let i = 0; i < 400; i++) {

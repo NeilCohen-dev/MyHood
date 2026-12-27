@@ -28,7 +28,7 @@ Status: **[x]** in the code now, **[ ]** required together with the feature name
 ## Cheating (server required)
 
 - [x] Commands are clamped inside the simulation: extra speed, NaN and wrong types have no effect.
-- [ ] **Shooting:** the simulation owns fire rate, ammo, range and hit tests. Clients send "fire", never "hit".
+- [x] **Shooting:** the simulation owns fire rate, ammo, reach, pickups and what a bullet hits. Clients send "fire", never "hit".
 - [ ] **Online:** the server runs the simulation and counts ticks itself, so sending more commands does not move a player faster.
 - [ ] **Online:** send only opponents a player could see or hear, against wallhacks.
 - Not preventable in a browser: aim bots. Among friends, a kick button is the practical answer.

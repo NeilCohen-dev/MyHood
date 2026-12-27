@@ -2,12 +2,19 @@ import * as THREE from 'three';
 import { PLAYER, VIEW } from '../config/gameConfig.ts';
 import { PALETTE } from '../config/palette.ts';
 import { DEFAULT_QUALITY, QUALITY, type QualityName } from '../config/quality.ts';
+import { GUNS } from '../config/weapons.ts';
 import type { GameMap } from '../map/types.ts';
+import type { LiveGrenade } from '../sim/grenades.ts';
+import type { Pickup } from '../sim/pickups.ts';
+import type { SimEvent } from '../sim/simulation.ts';
 import { loadAssets, type Assets } from './assets.ts';
 import type { Cockpit } from './cockpit.ts';
+import { Effects } from './effects.ts';
+import { LyingWeapons } from './lyingWeapons.ts';
 import { MapView } from './mapView.ts';
 import { lean } from './meshBuilder.ts';
 import { Post } from './post.ts';
+import { ViewModel, type HandsPose } from './viewModel.ts';
 
 export interface CameraPose {
   x: number;
@@ -19,7 +26,14 @@ export interface CameraPose {
   eye?: number;
   /** Set while driving: x, z and yaw are the car's, and the head turns inside it. */
   car?: { index: number; steer: number; speed: number; headYaw: number; shake: number };
+  /** What the player holds; left out, nothing is drawn. */
+  hands?: HandsPose;
+  pickups?: readonly Pickup[];
+  grenades?: readonly LiveGrenade[];
 }
+
+/** The weapons of one match and everything they leave behind. */
+interface Combat { hands: ViewModel; effects: Effects; lying: LyingWeapons }
 
 /**
  * Draws the world. Reads poses and never changes game state.
@@ -38,6 +52,8 @@ export class Renderer {
   private view: MapView | null = null;
   private cockpit: { index: number; model: Cockpit } | null = null;
   private quality: QualityName = DEFAULT_QUALITY;
+  private combat: Combat | null = null;
+  private lastDraw = 0;
   private width = 0;
   private height = 0;
 
@@ -86,11 +102,15 @@ export class Renderer {
     this.post.occlude = quality.occlusion;
     this.view = new MapView(map, assets, quality);
     this.scene.add(this.view.group);
+    this.combat = { hands: new ViewModel(assets.weapons), effects: new Effects(), lying: new LyingWeapons(assets.weapons) };
+    for (const { group } of Object.values(this.combat)) this.scene.add(group);
     this.width = 0; // apply the pixel ratio on the next draw
   }
 
   clearMap(): void {
     this.leaveCar();
+    for (const part of Object.values(this.combat ?? {})) part.dispose();
+    this.combat = null;
     this.view?.dispose();
     this.view = null;
   }
@@ -103,7 +123,11 @@ export class Renderer {
       this.camera.position.set(pose.x, pose.y + (pose.eye ?? PLAYER.eyeHeight), pose.z);
       this.camera.rotation.set(pose.pitch, pose.yaw, 0);
     }
-    this.view?.update(pose.x, pose.z, performance.now() / 1000);
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, Math.max(0, now - this.lastDraw));
+    this.lastDraw = now;
+    this.view?.update(pose.x, pose.z, now);
+    this.drawCombat(pose, now, dt);
     // The shadow box sits ahead of the player and follows in whole steps, so shadow edges do not shimmer.
     const ahead = QUALITY[this.quality].shadowRange * 0.55;
     const x = Math.round((pose.x - Math.sin(pose.yaw) * ahead) / 6) * 6;
@@ -111,6 +135,41 @@ export class Renderer {
     this.sun.target.position.set(x, 0, z);
     this.sun.position.set(x, 0, z).addScaledVector(this.sunDirection, 160);
     this.post.render(this.gl, this.scene, this.camera);
+  }
+
+  /** Shows what a shot or an explosion does. */
+  play(event: SimEvent): void {
+    if (!this.combat || !this.view) return;
+    const { hands, effects } = this.combat;
+    if (event.type === 'explosion') return effects.explosion(event.at, this.view.groundAt(event.at[0], event.at[2]));
+    if (event.type !== 'shot') return;
+    hands.fire(event.gun);
+    const { pellets, scope } = GUNS[event.gun];
+    const muzzle = hands.muzzle();
+    for (const hit of event.hits) effects.impact(hit, pellets > 1 ? 0.45 : 1);
+    for (const end of [...event.hits.map((h) => h.point), ...event.misses].slice(0, 3)) effects.tracer(muzzle, end);
+    effects.smoke(muzzle, this.camera.getWorldDirection(new THREE.Vector3()));
+    const ejector = scope ? null : hands.ejector();
+    if (ejector) effects.eject(ejector, new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion), this.view.groundAt(ejector.x, ejector.z));
+  }
+
+  private drawCombat(pose: CameraPose, now: number, dt: number): void {
+    if (!this.combat) return;
+    const { hands, effects, lying } = this.combat;
+    const held = pose.hands;
+    const gun = held?.weapon && held.weapon !== 'grenade' ? GUNS[held.weapon] : null;
+    // The picture grows by the same factor all the way, so raising the gun looks even.
+    const zoom = gun ? gun.zoom ** THREE.MathUtils.smoothstep(held!.aim, gun.scope ? 0.6 : 0, 1) : 1;
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2)) / zoom));
+    if (Math.abs(fov - this.camera.fov) > 1e-3) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.updateMatrixWorld();
+    if (held) hands.update(this.camera, held, !!pose.car || (!!gun?.scope && held.aim > 0.75), dt);
+    else hands.group.visible = false;
+    lying.update(pose.pickups ?? [], pose.grenades ?? [], pose.x, pose.z, now, dt);
+    effects.update(dt);
   }
 
   /** Draws a car parked where the simulation left it. */

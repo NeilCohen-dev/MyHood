@@ -1,6 +1,12 @@
 {
- "version": 5,
+ "version": 6,
  "hills": [],
+ "weapons": [
+  { "kind": "m16", "at": [0, -3], "yaw": 1, "up": 0 },
+  { "kind": "pistol", "at": [3, 0], "yaw": 0, "up": 0 },
+  { "kind": "grenade", "at": [-3, 0], "yaw": 0, "up": 0 },
+  { "kind": "tavor", "at": [-20, 8], "yaw": 0, "up": 0 }
+ ],
  "name": "שכונת דמה",
  "attribution": "",
  "halfSize": 80,

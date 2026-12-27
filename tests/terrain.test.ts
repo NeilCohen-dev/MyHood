@@ -5,7 +5,7 @@ import { PLAYER } from '../src/config/gameConfig.ts';
 import { groundHeight, groundNormal, pointOnHill } from '../src/map/terrain.ts';
 import type { Hill } from '../src/map/types.ts';
 import { validateMap } from '../src/map/validateMap.ts';
-import { Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
+import { IDLE, Simulation, type PlayerCommand } from '../src/sim/simulation.ts';
 
 const DT = 1 / 60;
 const demo = validateMap(JSON.parse(readFileSync('public/maps/demo.json', 'utf8')));
@@ -15,7 +15,7 @@ const field = {
   buildings: [], roads: [], areas: [], trees: [], barriers: [], powerLines: [], lamps: [], fixtures: [], shopfronts: [], hills: [hill],
   cars: [{ at: [3, 60] as [number, number], yaw: 0, kind: 'hatch' as const }],
 };
-const idle: PlayerCommand = { strafe: 0, forward: 0, yaw: 0, pitch: 0, jump: false, sprint: false, crouch: false, use: false };
+const idle = IDLE;
 
 test('a hill rises smoothly from level ground', () => {
   expect(groundHeight([hill], 0, 0)).toBeCloseTo(3);

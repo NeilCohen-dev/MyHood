@@ -1,4 +1,5 @@
 import { MAP_LIMITS } from '../config/mapConfig.ts';
+import { WEAPON_IDS } from '../config/weapons.ts';
 import { pointInPolygon, signedArea } from './geometry.ts';
 import { groundHeight, STEEPEST } from './terrain.ts';
 import { AREA_KINDS, BARRIER_KINDS, BUILDING_STYLES, CAR_KINDS, FIXTURE_KINDS, SHOP_KINDS, MAP_VERSION, ROAD_KINDS, ROOF_KINDS, TREE_KINDS, type Building, type GameMap, type Hill, type Point } from './types.ts';
@@ -138,6 +139,12 @@ export function validateMap(input: unknown): GameMap {
       return { kind: oneOf(s.kind, `${p}.kind`, SHOP_KINDS), at: point(s.at, `${p}.at`), yaw: angle(s.yaw, `${p}.yaw`), width: number(s.width, `${p}.width`, 2, 30), text: text(s.text, `${p}.text`) };
     }),
     hills,
+    weapons: list(raw.weapons, 'map.weapons', 0, MAP_LIMITS.maxWeapons, (v, p) => {
+      const w = record(v, p);
+      const at = point(w.at, `${p}.at`);
+      if (!pointInPolygon(at[0], at[1], boundary)) fail(`${p}.at`, 'must be inside the boundary');
+      return { kind: oneOf(w.kind, `${p}.kind`, WEAPON_IDS), at, yaw: angle(w.yaw, `${p}.yaw`), up: number(w.up, `${p}.up`, 0, 2) };
+    }),
   };
   map.buildings.forEach((b, i) => b.footprint.forEach((p) => level(p, `map.buildings[${i}]`)));
   map.shopfronts.forEach((s, i) => level(s.at, `map.shopfronts[${i}]`));

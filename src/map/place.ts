@@ -1,6 +1,6 @@
 import { MAP_LIMITS } from '../config/mapConfig.ts';
 import { pointInPolygon, signedArea } from './geometry.ts';
-import type { Area, Barrier, BarrierKind, Building, Car, Fixture, Hill, Point, Road, RoofKind, Shopfront, Tree } from './types.ts';
+import type { Area, Barrier, BarrierKind, Building, Car, Fixture, Hill, Point, Road, RoofKind, Shopfront, Tree, WeaponSpot } from './types.ts';
 
 /** What somebody who knows a building says about it; wins over anything measured or guessed. */
 export interface KnownBuilding extends Partial<Pick<Building, 'floors' | 'roof' | 'wall' | 'style'>> {
@@ -31,6 +31,7 @@ export interface Place {
   fixtures: Fixture[];
   shopfronts: Shopfront[];
   hills: Hill[];
+  weapons: WeaponSpot[];
 }
 
 /** Reads the parts the importer works with. Everything that ends up in the map is checked again by validateMap. */
@@ -54,7 +55,7 @@ export function readPlace(raw: unknown): Place {
     spawn: p.spawn,
     known,
     omitWays: list('omitWays'), roads: list('roads'),
-    areas: list('areas'), trees: list('trees'), barriers: list('barriers'), cars: list('cars'), fixtures: list('fixtures'), shopfronts: list('shopfronts'), hills: list('hills'),
+    areas: list('areas'), trees: list('trees'), barriers: list('barriers'), cars: list('cars'), fixtures: list('fixtures'), shopfronts: list('shopfronts'), hills: list('hills'), weapons: list('weapons'),
   };
 }
 

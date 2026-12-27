@@ -12,6 +12,7 @@ export const MAP_LIMITS = {
   maxPowerLines: 500,
   maxShopfronts: 60,
   maxHills: 20,
+  maxWeapons: 100,
   /** Rise per metre; steeper ground looks like a wall and could be walked up all the same. */
   maxSlope: 0.6,
   maxPointsPerShape: 1000,

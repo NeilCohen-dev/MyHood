@@ -11,6 +11,8 @@ const DEPTH = `
 const OCCLUSION = `${DEPTH}
   uniform float uReach;
   void main() {
+    // The weapon in hand is squeezed into the front of the depth range (viewModel.ts), where distances mean nothing.
+    if (texture2D(tDepth, vUv).r < 0.02) { gl_FragColor = vec4(1.0); return; }
     vec3 at = seen(vUv);
     if (-at.z > 90.0) { gl_FragColor = vec4(1.0); return; }
     // The side with the smaller step stays on the same surface at an edge.

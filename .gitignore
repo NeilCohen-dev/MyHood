@@ -9,3 +9,5 @@ public/friends/local/
 public/assets/polyhaven/
 # Made by `npm run cars:build`
 public/assets/cars/
+# Made by `npm run weapons:fetch`
+public/assets/weapons/

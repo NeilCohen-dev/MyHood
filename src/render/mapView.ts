@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundNormal } from '../map/terrain.ts';
+import { groundHeight, groundNormal } from '../map/terrain.ts';
 import type { GameMap, Hill } from '../map/types.ts';
 import type { Assets } from './assets.ts';
 import { Fleet } from './cars.ts';
@@ -60,6 +60,10 @@ export class MapView {
     this.last = { x, z };
     showTiles(this.tiles, x, z);
     for (const { userData } of this.details) userData.showNear(x, z, this.detailDistance);
+  }
+
+  groundAt(x: number, z: number): number {
+    return groundHeight(this.hills, x, z);
   }
 
   /** Which way is up where a car drives. */

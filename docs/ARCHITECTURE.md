@@ -3,7 +3,7 @@
 Browser first-person shooter in TypeScript, Three.js and Vite. One rule shapes everything: **the simulation decides, everything else shows or asks.**
 
 ```
-keyboard/mouse -> PlayerCommand -> Simulation (60 Hz) -> PlayerState, CarState -> Renderer, HUD
+keyboard/mouse -> PlayerCommand -> Simulation (60 Hz) -> PlayerState, CarState, SimEvent -> Renderer, HUD, Sound
                                       ^
 .env, street-styles.json, building-heights.json, place.json -> tools/import-map -> map JSON -> validateMap
 polyhaven.com -> tools/fetch-assets -> public/assets/polyhaven -> Renderer
@@ -14,15 +14,16 @@ polyhaven.com -> tools/fetch-assets -> public/assets/polyhaven -> Renderer
 | `src/config` | Speeds, limits, colours, sizes | any logic |
 | `src/core` | State machine, fixed-step loop, events | anything about this game |
 | `src/map` | Map format, validation, OpenStreetMap conversion | Three.js, DOM elements |
-| `src/sim` | Movement, driving, collisions; later weapons, health, bots | Three.js, DOM, clock, `Math.random` |
+| `src/sim` | Movement, driving, collisions, weapons; later health, bots | Three.js, DOM, clock, `Math.random` |
 | `src/render` | Three.js scene | game state (reads only) |
 | `src/input` | Keyboard and mouse to `PlayerCommand` | simulation |
+| `src/audio` | Sounds, made from `SimEvent` | simulation |
 | `src/ui` | Menus, HUD, minimap | simulation |
 | `src/app` | State machine wiring, session lifetime | - |
 | `tools` | Offline map importer and material download; `tools/dev` holds a viewpoint tool | - |
 
 `tests/simulation.test.ts` fails if core, map, sim or config import rendering, UI, input or app code.
-Folders for `audio`, `net` and a `server` are added with their first feature.
+Folders for `net` and a `server` are added with their first feature.
 
 ## States
 
@@ -77,6 +78,19 @@ Holding `Tab` crouches. The simulation owns it (`PlayerState.crouch`, 0 to 1), s
 - `render/cars.ts` (`Fleet`) draws parked cars in batches per model and distance; about 1.5 ms per frame on the busiest streets. The driven car leaves its batch, and `render/cockpit.ts` draws what the driver sees: the real bonnet and mirrors outside, the Swift model's own cabin inside. `CAR_VIEW` holds the crash nod.
 - The cabin (`config/cabin.ts`): the original file paints every piece the same black, so the finish of each piece is listed by its number in the file. `cars:build` merges the pieces by finish into `cabin.glb` (2.7 MB, 91,000 triangles, drawn only while driving). Every model uses this cabin, stretched by `CABIN_FIT`, because the Tucson file has no usable one; the emblem on its wheel comes from `render/badges.ts`. `render/dials.ts` draws the instruments; the engine speed is only a picture that follows the car's speed. The mirrors reflect the sky, not the street behind, which would mean drawing the street twice. To see the pieces: `tools/dev/interior.js`.
 - Kerbs and flower beds do not stop a car. Covered cars cannot be driven. Nobody else can see the driven car from outside yet; that comes with other players.
+
+## Weapons
+
+`R` picks up the weapon at the player's feet, otherwise it reloads. All numbers are in `config/weapons.ts`: six guns and the grenade, in three slots (long, pistol, grenades). A full slot swaps, and the old gun stays on the ground for a while.
+
+- The map lists where weapons lie (`weapons` in `private/place.json`: kind, place, turn, height). They return some time after being taken. `tests/weapons.test.ts` checks that each one can be reached.
+- `sim/shotWorld.ts` answers what a bullet hits, with heights: walls, tiled roofs, fences, cars, posts, furniture, ground and hills. Bullets are instant rays. They pass through leaves and shade cloth. Fixture heights in `config/fixtures.ts` are estimates.
+- `sim/arsenal.ts` is the state machine of the hands (empty, equipping, ready, reloading, throwing). `sim/grenades.ts` moves grenades by swept steps, so they do not pass through walls.
+- Each tick leaves a list of `SimEvent`. The session hands it to the renderer, the sound and `app/viewKick.ts`. Recoil is part of the aim that is sent, so bullets go where the crosshair is; the trembling after an explosion is only seen.
+- `render/viewModel.ts` draws the weapon in hand in the front slice of the depth range, so it never sinks into a wall; ambient occlusion skips that slice. `render/effects.ts` holds flashes, holes, smoke, casings and explosions in fixed pools.
+- Models: `npm run weapons:fetch` (SHA-256 checked) and `npm run assets:fetch`. `config/weaponModels.ts` says how each is turned, scaled and held. To check one: `tools/dev/weapons.js`.
+- Sounds are built from noise and tones (`config/sounds.ts`); there are no sound files.
+- There is nobody to hit yet. Damage, health and hit markers come with the characters. Cars show sparks but no holes, because their marks would have to move with them.
 
 ## Picture
 

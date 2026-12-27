@@ -68,7 +68,11 @@ export const CAR_VIEW = {
   shakeFade: 7,
 } as const;
 
-export const INPUT = { mouseSensitivity: 0.0022 } as const;
+export const INPUT = {
+  mouseSensitivity: 0.0022,
+  /** Shortest time between two wheel steps, milliseconds. */
+  wheelPause: 180,
+} as const;
 
 export const VIEW = {
   fov: 72,
@@ -86,3 +90,22 @@ export const VIEW = {
   /** Sunlight thrown back by the ground; without it shaded walls go black. */
   groundBounce: 1.8,
 } as const;
+
+/** How a weapon in hand moves. Only for show: nothing here changes where bullets go. */
+export const HANDS = {
+  /** Field of view the weapon is drawn with; the world's wide view would stretch it. */
+  fov: 52,
+  /** Metres it swings with every step, and steps per metre walked. */
+  bob: 0.011,
+  stride: 1.15,
+  /** Lag behind a fast turn, metres per radian per second. */
+  sway: 0.006,
+  maxSway: 0.03,
+  /** Backward jump with a shot, metres per radian of recoil, and how fast it settles. */
+  kick: 1.5,
+  settle: 13,
+  flashSeconds: 0.05,
+} as const;
+
+/** Shaking of the view after an explosion: strongest beside it, gone at `reach` metres. */
+export const BLAST_VIEW = { shake: 0.09, reach: 38, fade: 5 } as const;

@@ -58,6 +58,30 @@ export const VEHICLE = {
   headTurn: 2.3,
 } as const;
 
+/** What a car can take. Health is in percent. */
+export const CAR_HEALTH = {
+  full: 100,
+  /** Below these it smokes, and barely pulls. */
+  smokes: 55,
+  limps: 28,
+  limpPower: 0.5,
+  /** Lost per metre per second lost in a crash beyond `safe`. */
+  safe: 3,
+  crash: 4,
+  /** Lost for a body, at any speed and per metre per second. */
+  body: 0.8,
+  bodyBySpeed: 0.1,
+  /** Share of a bullet's, a blast's and a blow's damage that harms it. */
+  bullet: 0.2,
+  blast: 0.75,
+  maul: 0.3,
+  /** Seconds from catching fire to blowing up. */
+  burns: 5.5,
+  /** Getting out of a burning car is possible at this speed. */
+  bailSpeed: 7,
+  explosion: { damage: 210, radius: 10 },
+} as const;
+
 /** What the driver sees and feels. */
 export const CAR_VIEW = {
   /** Losing less than this in one blow is a scrape: no bang. */
@@ -66,6 +90,8 @@ export const CAR_VIEW = {
   steeringRatio: 5,
   /** Camera nod per metre per second lost in a crash, radians. */
   shakePerSpeed: 0.012,
+  /** The same for hitting somebody, per metre per second driven. */
+  shakePerBody: 0.0022,
   maxShake: 0.12,
   shakeFade: 7,
 } as const;

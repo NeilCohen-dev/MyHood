@@ -76,7 +76,7 @@ export class MenuFilm {
       if (!world.isFree(x, z, 0.5) || found.some((o) => Math.hypot(o.x - x, o.z - z) < 1.1)) continue;
       const speed = MENU_FILM.walk[0] + (MENU_FILM.walk[1] - MENU_FILM.walk[0]) * c;
       found.push({
-        id: shot * 100 + i, x, y: 0, z, yaw: yaw + Math.PI + (c - 0.5) * 0.4, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, speed, crouch: 0, health: 1, strike: null, deadFor: 0,
+        id: shot * 100 + i, x, y: 0, z, yaw: yaw + Math.PI + (c - 0.5) * 0.4, vx: Math.sin(yaw) * speed, vz: Math.cos(yaw) * speed, speed, crouch: 0, health: 1, strike: null, deadFor: 0, corpse: null, breed: 'walker', size: 1, fullHealth: 1, fuse: null,
       });
     }
     return found;

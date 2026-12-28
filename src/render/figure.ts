@@ -123,17 +123,19 @@ export function buildFigure(outfit: Outfit): Figure {
   const cloth = (roughness: number, bumpScale: number) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, bumpMap: weave(), bumpScale, envMapIntensity: 0.8 });
   const bend = 0.022;
 
+  const bulk = outfit.bulk ?? 0;
+  const belly: readonly Limb[] = outfit.belly ? [[[0, 1.08, -0.055], [0, 1.2, -0.045], outfit.belly, outfit.belly * 0.85, CHEST]] : [];
   const topFolds = folds([J.elbow, [0.1, 1.06, 0], [0.18, 1.36, 0], J.wrist], 0.0052);
   const holes = (x: number, y: number, z: number) => (rotten ? Math.max(0, noise(x * 16, y * 13 + 7, z * 15) - 0.52) * 0.05 : 0);
-  const top = melt(outfit.hood ? [...TOP, ...HOOD] : TOP, {
-    step: detail, soft: 0.034, bend,
-    shape: (d, x, y, z) => Math.max(d + topFolds(x, y, z) + holes(x, y, z), 0.95 - y, y - (outfit.hood ? 2 : 1.515)),
+  const top = melt([...TOP, ...(outfit.hood ? HOOD : []), ...belly], {
+    step: detail, soft: 0.034 + (belly.length ? 0.04 : 0), bend,
+    shape: (d, x, y, z) => Math.max(d - bulk * Math.min(1, Math.max(0.35, (1.5 - y) * 8)) * (1 - 0.72 * THREE.MathUtils.smoothstep(Math.abs(x), 0.2, 0.34)) + topFolds(x, y, z) + holes(x, y, z), 0.95 - y, y - (outfit.hood ? 2 : 1.515)),
     paint: paint(outfit.top, 0.1, (x, y) => (y < 1.0 && Math.abs(x) < 0.25 ? -0.16 : 0)),
   });
   const legFolds = folds([J.knee, [0.1, 0.14, 0], [0.05, 0.88, -0.08]], 0.0055);
   const legs = melt(LEGS, {
     step: detail, soft: 0.03, bend,
-    shape: (d, x, y, z) => Math.max(d + legFolds(x, y, z) + holes(x, y, z), 0.085 - y),
+    shape: (d, x, y, z) => Math.max(d - bulk * 0.75 + legFolds(x, y, z) + holes(x, y, z), 0.085 - y),
     // Denim fades on the front of the thighs and stays dark along the seams.
     paint: paint(outfit.legs, 0.13, (x, y, z) => (z < -0.02 ? 0.32 * Math.exp(-((y - 0.7) ** 2) / 0.03) : 0) - (Math.abs(z) < 0.007 && Math.abs(x) > 0.13 ? 0.3 : 0)),
   });

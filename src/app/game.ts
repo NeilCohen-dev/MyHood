@@ -1,6 +1,7 @@
 import { Sound } from '../audio/sound.ts';
 import { MENU_FILM } from '../config/menu.ts';
 import { DIFFICULTIES, type Mode } from '../config/modes.ts';
+import { TIMES, type TimeOfDay } from '../config/times.ts';
 import { QUALITY, QUALITY_NAMES, type QualityName } from '../config/quality.ts';
 import { StateMachine } from '../core/fsm.ts';
 import { KeyboardMouse } from '../input/keyboardMouse.ts';
@@ -14,13 +15,16 @@ import { showMenu } from '../ui/menu.ts';
 import { showScreen } from '../ui/screens.ts';
 import { MenuFilm } from './menuFilm.ts';
 import { GameSession } from './session.ts';
-import { loadDifficulty, loadQuality, saveDifficulty, saveQuality } from './settings.ts';
+import { addRun, loadRecords, saveRecords, type Best } from './records.ts';
+import { loadDifficulty, loadMusic, loadQuality, loadTime, saveDifficulty, saveMusic, saveQuality, saveTime } from './settings.ts';
 
 export type GameState = 'MENU' | 'LOADING' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 const DEATH_LINES: Readonly<Record<HurtCause, string>> = {
   bullet: 'You were shot.',
   blast: 'A grenade went off next to you.',
+  burst: 'An exploding zombie got too close.',
+  fire: 'The car blew up.',
   crash: 'You crashed the car too fast.',
   maul: 'The zombies got you.',
 };
@@ -40,11 +44,14 @@ export class Game {
   private error: string | null = null;
   private killedBy: HurtCause = 'crash';
   private quality: QualityName = loadQuality();
+  private time: TimeOfDay = loadTime();
+  private records = loadRecords();
 
   constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
     this.renderer = new Renderer(canvas);
     this.ui = ui;
     this.input = new KeyboardMouse(canvas);
+    this.sound.musicOn = loadMusic();
     this.fsm = new StateMachine<GameState>(
       {
         MENU: { to: ['LOADING'], enter: () => this.enterMenu() },
@@ -75,8 +82,15 @@ export class Game {
     const menu = showMenu(this.ui, {
       mode: mode.kind, difficulty: mode.kind === 'zombies' ? mode.difficulty : loadDifficulty(), error,
       credits: `${CAR_CREDITS}\n${WEAPON_CREDITS}`,
-      quality: this.qualityLabel(),
-      nextQuality: () => this.nextQuality(),
+      switches: [
+        { label: this.timeLabel(), next: () => this.nextTime() },
+        { label: this.qualityLabel(), next: () => this.nextQuality() },
+        { label: this.musicLabel(), next: () => this.toggleMusic() },
+      ],
+      best: (id) => {
+        const best = this.records[id];
+        return best ? `Your best: wave ${best.wave} · ${best.score.toLocaleString('en')} points` : '';
+      },
       play: (chosen) => {
         this.mode = chosen;
         if (chosen.kind === 'zombies') saveDifficulty(chosen.difficulty);
@@ -112,6 +126,7 @@ export class Game {
     signal.throwIfAborted();
     const map = this.map ??= await loadMap(signal);
     this.renderer.setQuality(this.quality);
+    this.renderer.setTime(this.time);
     await this.renderer.showMap(map, signal);
     signal.throwIfAborted();
     return map;
@@ -125,6 +140,36 @@ export class Game {
     this.quality = QUALITY_NAMES[(QUALITY_NAMES.indexOf(this.quality) + 1) % QUALITY_NAMES.length]!;
     saveQuality(this.quality);
     return this.qualityLabel();
+  }
+
+  private timeLabel(): string {
+    return `Time: ${this.time === 'day' ? 'Day' : 'Night'}`;
+  }
+
+  private nextTime(): string {
+    this.time = TIMES[(TIMES.indexOf(this.time) + 1) % TIMES.length]!;
+    saveTime(this.time);
+    return this.timeLabel();
+  }
+
+  private musicLabel(): string {
+    return `Music: ${this.sound.musicOn ? 'On' : 'Off'}`;
+  }
+
+  private toggleMusic(): string {
+    this.sound.musicOn = !this.sound.musicOn;
+    saveMusic(this.sound.musicOn);
+    return this.musicLabel();
+  }
+
+  /** Keeps the result of the match that is ending; returns which records it broke. */
+  private keepResult(): (keyof Best)[] {
+    const horde = this.session?.simulation.horde;
+    if (!horde || horde.wave === 0 || this.mode.kind !== 'zombies') return [];
+    const { records, broken } = addRun(this.records, this.mode.difficulty, horde);
+    this.records = records;
+    saveRecords(records);
+    return broken;
   }
 
   private enterLoading(): () => void {
@@ -172,17 +217,20 @@ export class Game {
       title: 'Paused',
       actions: [
         { label: 'Resume', run: () => this.fsm.go('PLAYING') },
-        { label: 'Main menu', quiet: true, run: () => this.fsm.go('MENU') },
+        { label: 'Main menu', quiet: true, run: () => { this.keepResult(); this.fsm.go('MENU'); } },
       ],
     });
   }
 
   private enterGameOver(): () => void {
+    this.sound.stopMusic();
+    const broken = this.keepResult();
     const horde = this.session!.simulation.horde;
     return showScreen(this.ui, {
       title: 'You died',
       tone: 'dead',
       lines: [DEATH_LINES[this.killedBy]],
+      ...(broken.length && { record: `New record: ${broken.join(', ')}`.toUpperCase() }),
       ...(horde && { stats: [['Wave', String(horde.wave)], ['Kills', String(horde.kills)], ['Headshots', String(horde.headshots)], ['Score', horde.score.toLocaleString('en')]] as const }),
       actions: [
         { label: 'Play again', run: () => this.fsm.go('LOADING') },

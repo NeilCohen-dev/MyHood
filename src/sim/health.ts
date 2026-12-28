@@ -1,7 +1,9 @@
 import { CRASH, HEALTH } from '../config/health.ts';
 import { GRENADE, GUNS, type GunId } from '../config/weapons.ts';
 
-export type HurtCause = 'bullet' | 'blast' | 'crash' | 'maul';
+export type HurtCause = 'bullet' | 'blast' | 'crash' | 'maul' | 'burst' | 'fire';
+/** How strong an explosion is where it goes off, and how far it reaches. */
+export interface Blast { damage: number; radius: number }
 
 /** What a player has left. Whoever is dead stays dead. */
 export class Health {
@@ -40,8 +42,8 @@ export function crashDamage(speedLost: number): number {
 }
 
 /** Strongest where it goes off, nothing at the edge. */
-export function blastDamage(distance: number): number {
-  return GRENADE.damage * Math.max(0, 1 - distance / GRENADE.radius);
+export function blastDamage(distance: number, { damage, radius }: Blast = GRENADE): number {
+  return damage * Math.max(0, 1 - distance / radius);
 }
 
 /** Whole up to `fullDamage`, half at the end of the range. */

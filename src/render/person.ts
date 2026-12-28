@@ -5,6 +5,8 @@ import { GUNS, WEAPON_IDS, type GunId, type WeaponId } from '../config/weapons.t
 import type { HandState } from '../sim/arsenal.ts';
 import type { Figure } from './figure.ts';
 import { buildHands } from './hands.ts';
+import { buildKnife } from './knife.ts';
+import { keepTorchOff, torchless } from './torchless.ts';
 import { MuzzleFlash } from './muzzleFlash.ts';
 import type { WeaponMeshes, WeaponPart } from './weaponModels.ts';
 
@@ -19,6 +21,8 @@ export interface HandsPose {
   /** Metres per second over the ground. */
   speed: number;
   running: boolean;
+  /** How far a blow with the knife has come, 0 to 1; null without one. */
+  knife: number | null;
 }
 
 /** One moment of a person, as the simulation sees it. */
@@ -34,12 +38,17 @@ export interface PersonPose {
   grounded: boolean;
   /** Seconds since death; 0 while alive. */
   deadFor: number;
+  /** Compared to an ordinary person. */
+  size?: number;
   hands?: HandsPose;
   /** Reaches out with both arms and drags the feet. `strike` runs from 0 to 1 during a blow. */
   prowl?: { strike: number; seed: number };
+  /** A body that falls or flies: how far it leans back from upright, and how wildly the limbs swing (0 to 1). */
+  tumble?: { tilt: number; loose: boolean; flail: number };
 }
 
 const { lerp, smoothstep: smooth, clamp } = THREE.MathUtils;
+const dead = (pose: PersonPose) => pose.deadFor > 0;
 const ease = (from: number, to: number, speed: number, dt: number) => to + (from - to) * Math.exp(-speed * dt);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const v3 = (p: readonly [number, number, number], side = 1) => new THREE.Vector3(p[0] * side, p[1], p[2]);
@@ -128,6 +137,7 @@ export class Person {
   private readonly carry = new THREE.Group();
   private readonly held: Record<WeaponId, Held> | null;
   private readonly gloves: { grip: THREE.Object3D; cradle: THREE.Object3D } | null = null;
+  private readonly knife: THREE.Mesh | null;
   private readonly flash: MuzzleFlash | null;
   private readonly skeleton: THREE.Skeleton;
   private shown: WeaponId | null = null;
@@ -166,12 +176,17 @@ export class Person {
     this.group.add(this.carry);
     this.held = armoury ? this.hang(armoury) : null;
     this.flash = armoury ? new MuzzleFlash() : null;
+    this.knife = armoury ? buildKnife() : null;
+    if (this.knife) this.group.add(this.knife);
     if (this.flash) {
       const { grip, cradle } = buildHands();
       // Only the gloves: the arms are this person's own.
       this.gloves = { grip: grip.children[0]!, cradle: cradle.children[0]! };
       this.carry.add(this.gloves.grip, this.gloves.cradle, this.flash.group);
-      for (const glove of Object.values(this.gloves)) glove.castShadow = glove.receiveShadow = true;
+      for (const glove of [...Object.values(this.gloves), this.knife!]) {
+        glove.castShadow = glove.receiveShadow = true;
+        if (glove instanceof THREE.Mesh) keepTorchOff(glove.material as THREE.Material);
+      }
     }
   }
 
@@ -181,7 +196,7 @@ export class Person {
       const parts = { body: new THREE.Group(), magazine: new THREE.Group(), slide: new THREE.Group() };
       root.add(parts.body, parts.magazine, parts.slide);
       for (const { part, geometry, material } of weapons[id]) {
-        const mesh = new THREE.Mesh(geometry, material);
+        const mesh = new THREE.Mesh(geometry, torchless(material));
         mesh.castShadow = mesh.receiveShadow = true;
         parts[part].add(mesh);
       }
@@ -214,7 +229,10 @@ export class Person {
     const { hands, prowl } = pose;
     const dead = pose.deadFor > 0;
     const weapon = dead ? null : hands?.weapon ?? null;
-    const speed = Math.hypot(pose.vx, pose.vz);
+    const size = pose.size ?? 1;
+    // Long legs take fewer steps.
+    const speed = Math.hypot(pose.vx, pose.vz) / size;
+    this.group.scale.setScalar(size);
     this.show(weapon);
     this.sinceShot += dt;
     this.kick = ease(this.kick, 0, 13, dt);
@@ -235,13 +253,16 @@ export class Person {
     twist = clamp(wrap(pose.yaw - this.feet), -1.1, 1.1);
     const [sin, cos] = [Math.sin(this.feet), Math.cos(this.feet)];
     // Movement seen from the feet: to the right and ahead.
-    const [right, ahead] = moving ? [(pose.vx * cos - pose.vz * sin) / speed, (-pose.vx * sin - pose.vz * cos) / speed] : [0, 0];
+    const [right, ahead] = moving ? [(pose.vx * cos - pose.vz * sin) / (speed * size), (-pose.vx * sin - pose.vz * cos) / (speed * size)] : [0, 0];
     this.side = ease(this.side, right, 9, dt);
 
-    const down = dead ? Math.min(1, pose.deadFor / GAIT.fall) : 0;
+    const { tumble } = pose;
+    // Someone who is thrown goes limp at once.
+    const down = dead ? Math.min(1, pose.deadFor / (tumble?.loose ? GAIT.limp : GAIT.fall)) : 0;
+    if (tumble) this.feet += wrap(pose.yaw - this.feet) * (1 - Math.exp(-14 * dt));
     const fallen = down * down * (3 - 2 * down);
-    this.group.position.set(pose.x, pose.y + 0.11 * fallen, pose.z);
-    this.group.rotation.set(-1.5 * fallen * (prowl ? -1 : 1), this.feet, 0.18 * fallen, 'YXZ');
+    this.group.position.set(pose.x, pose.y + (tumble ? 0 : 0.11 * fallen), pose.z);
+    this.group.rotation.set(tumble ? tumble.tilt : -1.5 * fallen * (prowl ? -1 : 1), this.feet, 0.18 * fallen, 'YXZ');
 
     // Steps: each foot stands still on the ground half of the time and swings forward in the other half.
     const cycle = GAIT.stride + GAIT.strideBySpeed * this.pace;
@@ -251,7 +272,7 @@ export class Person {
     const run = smooth(this.pace, 3, 7);
     const crouch = pose.crouch * (1 - fallen);
     const bob = Math.abs(Math.sin(this.steps * Math.PI * 2)) * 0.035 * stepping;
-    const buckle = Math.sin(Math.PI * down) * 0.22;
+    const buckle = tumble?.loose ? 0 : Math.sin(Math.PI * down) * 0.22;
     const hipHeight = JOINTS.pelvis[1] - 0.025 - 0.035 * stepping - 0.05 * run + bob - crouch * 0.4 - buckle - (prowl ? 0.05 : 0);
     const limp = prowl ? Math.sin(this.steps * Math.PI * 2 + prowl.seed) : 0;
     const pelvis = bones.pelvis.position.set(limp * 0.03 * stepping, hipHeight, crouch * 0.05);
@@ -294,6 +315,7 @@ export class Person {
         JOINTS.ankle[2] - slide * s.ahead - stance + this.air * (side > 0 ? 0.02 : 0.2),
       );
       if (s.fallen > 0) target.lerp(new THREE.Vector3((0.13 + (side > 0 ? 0.12 : 0)) * side, JOINTS.ankle[1] + (side > 0 ? 0.1 : 0.02), (side > 0 ? 0.09 : 0.02) * (pose.prowl ? -1 : 1)), s.fallen);
+      if (pose.tumble) target.add(this.swing(side, pose, 0.42));
       const pitch = (swinging ? lerp(-0.75, 0.3, smooth(t, 0.1, 0.9)) : lerp(0.25, -0.35, smooth(t, 0, 1)) * (t < 0.2 || t > 0.6 ? 1 : 0.2)) * s.stepping * Math.max(0.2, s.ahead) - this.air * 0.5 - 0.6 * s.fallen;
       // Heels leave the ground rather than the leg stretching.
       const far = target.distanceTo(hip) - LEG * 0.995;
@@ -303,6 +325,12 @@ export class Person {
       foot.position.copy(leg.end);
       foot.rotation.set(pitch, -0.1 * side + bones.pelvis.rotation.y * 0.6, 0, 'YXZ');
     }
+  }
+
+  /** Limbs of a flying body swing about; each its own way. */
+  private swing(which: number, { tumble, deadFor }: PersonPose, far: number): THREE.Vector3 {
+    const t = deadFor * 11 + which * 2.1;
+    return new THREE.Vector3(Math.sin(t * 0.8) * 0.5, Math.abs(Math.sin(t * 0.6)) * 0.6, Math.sin(t)).multiplyScalar(far * tumble!.flail);
   }
 
   private placeArms(pose: PersonPose, weapon: WeaponId | null, s: { twist: number; look: number; stepping: number; run: number; fallen: number; onChest: (p: THREE.Vector3) => THREE.Vector3 }, dt: number): void {
@@ -324,6 +352,7 @@ export class Person {
       }
       wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), bones.chest.rotation.y).add(shoulder);
       if (s.fallen > 0) wrist.lerp(shoulder.clone().add(new THREE.Vector3(0.4 * side, side > 0 ? 0.12 : -0.3, 0.12)), s.fallen);
+      if (pose.tumble) wrist.add(this.swing(-side * 1.7, pose, 0.34));
       return { shoulder, wrist };
     }) as [{ shoulder: THREE.Vector3; wrist: THREE.Vector3 }, { shoulder: THREE.Vector3; wrist: THREE.Vector3 }];
 
@@ -374,6 +403,19 @@ export class Person {
       }
       this.flash!.update(model.muzzle, dt);
     }
+    const knife = dead(pose) ? null : hands?.knife ?? null;
+    if (this.knife) this.knife.visible = knife !== null;
+    if (knife !== null) {
+      leftHolds = false;
+      if (this.gloves) this.gloves.cradle.visible = false;
+      // Drawn back beside the shoulder, then thrust across to the front.
+      const [back, out] = [smooth(knife, 0, 0.2) * (1 - smooth(knife, 0.2, 0.36)), smooth(knife, 0.2, 0.36) * (1 - smooth(knife, 0.5, 1))];
+      const reach = new THREE.Vector3(-0.1 * back + 0.2 * out, -0.18 + 0.2 * back + 0.1 * out, -0.2 + 0.2 * back - 0.38 * out);
+      targets[1].wrist.copy(reach.applyEuler(new THREE.Euler(s.look, s.twist, 0, 'YXZ')).add(targets[1].shoulder));
+      const ahead = new THREE.Vector3(0.25 * out, 0.5 - 0.5 * out, -1).normalize().applyEuler(new THREE.Euler(s.look, s.twist, 0, 'YXZ'));
+      this.knife!.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ahead);
+      this.knife!.position.copy(targets[1].wrist).addScaledVector(ahead, 0.07);
+    }
     for (const o of this.loose.right) o.visible = weapon === null;
     for (const o of this.loose.left) o.visible = !leftHolds;
     const back = (side: number) => new THREE.Vector3(0.55 * side, -0.75, 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), bones.chest.rotation.y);
@@ -402,6 +444,10 @@ export class Person {
   dispose(): void {
     this.flash?.dispose();
     this.skeleton.dispose();
+    if (this.knife) {
+      this.knife.geometry.dispose();
+      (this.knife.material as THREE.Material).dispose();
+    }
     if (this.gloves) {
       for (const glove of Object.values(this.gloves) as THREE.Mesh[]) {
         glove.geometry.dispose();

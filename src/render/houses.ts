@@ -71,7 +71,7 @@ export function buildHouses(map: GameMap, { textures }: Assets): THREE.Object3D[
     detail(windowBars(), new THREE.MeshStandardMaterial({ color: PALETTE.trim, roughness: 0.5 }), details.bars),
     instanced(windowFrame(), trim, details.windows, false),
     instanced(new THREE.PlaneGeometry(0.92, 0.92).translate(0, 0, 0.045),
-      new THREE.MeshPhysicalMaterial({ color: 0x33424a, roughness: 0.05, metalness: 0.4, envMapIntensity: 1.5 }), details.windows, false),
+      windowGlass(), details.windows, false),
     instanced(new THREE.BoxGeometry(0.94, 1, 0.05).translate(0, -0.5, 0.075),
       new THREE.MeshStandardMaterial({ color: PALETTE.shutter, roughness: 0.7, map: slatTexture() }), details.shutters, false),
     instanced(new THREE.BoxGeometry(1, 2.15, 0.1).translate(0, 1.075, 0.03), new THREE.MeshStandardMaterial({ roughness: 0.55 }), details.doors, false),
@@ -270,6 +270,28 @@ function addFlatRoof(b: Building, slabs: MeshBuilder, details: Details | null): 
     const z = cz + (corner[1] - cz) * 0.55;
     if (pointInPolygon(x, z, b.footprint)) details.tanks.push({ x, y: b.height, z });
   }
+}
+
+/** Dark glass; at night somebody is home behind a good part of it. */
+function windowGlass(): THREE.Material {
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x33424a, roughness: 0.05, metalness: 0.4, envMapIntensity: 1.5 });
+  glass.userData.night = () => {
+    glass.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHome; varying vec2 vPane;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 home = floor(instanceMatrix[3].xyz * 4.0);
+          float roll = fract(sin(dot(home, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          vPane = position.xy + 0.5;
+          vHome = step(0.66, roll) * (0.35 + 0.65 * fract(roll * 17.0)) * mix(vec3(1.0, 0.62, 0.3), vec3(0.86, 0.9, 1.0), step(0.8, fract(roll * 31.0)));`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHome; varying vec2 vPane;')
+        // Brighter near the ceiling, with soft folds of a curtain.
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vHome * (0.3 + 0.5 * vPane.y) * (0.86 + 0.14 * sin(vPane.x * 40.0));');
+    };
+    glass.customProgramCacheKey = () => 'windows at night';
+  };
+  return glass;
 }
 
 function addDetails(b: Building, map: GameMap, out: Details): void {

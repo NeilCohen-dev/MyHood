@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { VIEW } from '../config/gameConfig.ts';
+import { NIGHT } from '../config/times.ts';
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const DEPTH = `
@@ -37,7 +38,7 @@ const OCCLUSION = `${DEPTH}
 
 /** Blurs the occlusion, adds thin clouds to the clear sky and develops the picture like a phone camera would. */
 const DEVELOP = `${DEPTH}
-  uniform sampler2D tColor, tDark; uniform mat3 uTurn; uniform vec2 uDarkPixel; uniform float uOcclusion, uSaturation, uContrast;
+  uniform sampler2D tColor, tDark; uniform mat3 uTurn; uniform vec2 uDarkPixel; uniform float uOcclusion, uSaturation, uContrast, uNight;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -58,7 +59,8 @@ const DEVELOP = `${DEPTH}
       float veil = clouds(p * vec2(0.8, 1.5) + bend * 1.9);
       float cover = smoothstep(0.42, 0.78, veil) * smoothstep(0.0, 0.22, ray.y);
       float sky = max(color.b, 0.25);
-      color = mix(color, vec3(sky * 2.6) * vec3(1.0, 0.99, 0.97), cover * 0.75);
+      vec3 cloud = mix(vec3(sky * 2.6) * vec3(1.0, 0.99, 0.97), vec3(0.03, 0.034, 0.046), uNight);
+      color = mix(color, cloud, cover * 0.75);
     } else {
       float here = -seen(vUv).z, sum = 0.0, weight = 1e-4;
       for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) {
@@ -96,8 +98,16 @@ export class Post {
     this.occlusion = new THREE.ShaderMaterial({ ...plain, fragmentShader: OCCLUSION, toneMapped: false, uniforms: { ...depth, uReach: { value: 1 } } });
     this.develop = new THREE.ShaderMaterial({ ...plain, fragmentShader: DEVELOP, uniforms: {
       ...depth, tColor: { value: this.target.texture }, tDark: { value: this.dark.texture }, uTurn: { value: new THREE.Matrix3() },
-      uDarkPixel: { value: new THREE.Vector2() }, uOcclusion: { value: 1 }, uSaturation: { value: VIEW.saturation }, uContrast: { value: VIEW.contrast },
+      uDarkPixel: { value: new THREE.Vector2() }, uOcclusion: { value: 1 }, uSaturation: { value: VIEW.saturation }, uContrast: { value: VIEW.contrast }, uNight: { value: 0 },
     } });
+  }
+
+  /** Develops the picture for day or night. */
+  set night(night: boolean) {
+    const { uSaturation, uContrast, uNight } = this.develop.uniforms;
+    uSaturation!.value = night ? NIGHT.saturation : VIEW.saturation;
+    uContrast!.value = night ? NIGHT.contrast : VIEW.contrast;
+    uNight!.value = night ? 1 : 0;
   }
 
   render(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {

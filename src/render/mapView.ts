@@ -30,7 +30,7 @@ export class MapView {
   private readonly hills: readonly Hill[];
   private readonly shared: ReadonlySet<THREE.Texture>;
 
-  constructor(map: GameMap, assets: Assets, options: { anisotropy: number; treeDetailDistance: number; smallDetailDistance: number }) {
+  constructor(map: GameMap, assets: Assets, options: { anisotropy: number; treeDetailDistance: number; smallDetailDistance: number; night: boolean }) {
     this.assets = assets;
     this.hills = map.hills;
     this.shared = new Set(Object.values(assets.textures).flatMap((t) => [t.color, t.normal, t.arm]));
@@ -40,7 +40,7 @@ export class MapView {
       texture.needsUpdate = true;
     }
     this.fleet = new Fleet(map, assets);
-    this.foliage = new Foliage(map, assets, options.treeDetailDistance);
+    this.foliage = new Foliage(map, assets, options.treeDetailDistance, options.night);
     const ground = buildGround(map, assets, options.anisotropy);
     const standing = [
       ...buildHouses(map, assets),
@@ -50,6 +50,12 @@ export class MapView {
     const fixed = splitIntoTiles([...ground, ...standing]);
     this.tiles = fixed.tiles;
     this.group.add(...fixed.objects, ...this.fleet.objects, ...this.foliage.objects);
+    // Lamps, windows and signs know how they light up.
+    if (options.night) {
+      const materials = new Set<THREE.Material>();
+      this.group.traverse((o) => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat()) materials.add(m); });
+      for (const { userData } of materials) userData.night?.();
+    }
     this.detailDistance = options.smallDetailDistance;
     this.details = this.group.children.filter((o) => o.userData.showNear);
   }
@@ -81,6 +87,11 @@ export class MapView {
   placeCar(index: number, pose: { x: number; z: number; yaw: number } | null): void {
     this.fleet.place(index, pose);
     this.last = null; // small parts follow on the next frame
+  }
+
+  charCar(index: number): void {
+    this.fleet.char(index);
+    this.last = null;
   }
 
   /** GPU memory is not garbage collected. Photo textures are shared between maps and stay. */

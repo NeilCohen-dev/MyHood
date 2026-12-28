@@ -2,8 +2,9 @@ import type { Sound } from '../audio/sound.ts';
 import { CAR_VIEW, PLAYER, SIM, VEHICLE } from '../config/gameConfig.ts';
 import { CHASE } from '../config/chase.ts';
 import type { Mode } from '../config/modes.ts';
+import { BONUS_NAMES } from '../config/supplies.ts';
 import { HEALTH, HURT_VIEW } from '../config/health.ts';
-import { GRENADE, GUNS } from '../config/weapons.ts';
+import { GRENADE, GUNS, MELEE } from '../config/weapons.ts';
 import { FixedStepper } from '../core/fixedLoop.ts';
 import type { KeyboardMouse } from '../input/keyboardMouse.ts';
 import type { GameMap } from '../map/types.ts';
@@ -15,6 +16,7 @@ import type { HurtCause } from '../sim/health.ts';
 import type { Vec3 } from '../sim/shotWorld.ts';
 import { Simulation, type PlayerCommand } from '../sim/simulation.ts';
 import { Hud } from '../ui/hud.ts';
+import { tension } from './tension.ts';
 import { ViewKick } from './viewKick.ts';
 
 /** Where the player stands or sits, and how far down they crouch. */
@@ -45,6 +47,7 @@ export class GameSession {
     this.simulation = new Simulation(map, mode);
     this.previous = this.pose();
     this.input.yawLimit = null;
+    this.input.shopping = false;
     this.renderer = renderer;
     renderer.use();
     this.hud = new Hud(uiRoot, map);
@@ -57,6 +60,7 @@ export class GameSession {
     let running = true;
     let handle = requestAnimationFrame(function frame(this: GameSession, now: number) {
       const alpha = this.stepper.advance((now - last) / 1000, (dt) => this.tick(dt));
+      this.sound.music(tension(this.simulation), Math.min(0.1, (now - last) / 1000));
       last = now;
       this.render(alpha);
       const { health, deadFor } = this.simulation;
@@ -71,6 +75,7 @@ export class GameSession {
   }
 
   dispose(): void {
+    this.sound.stopMusic();
     this.hud.dispose();
     this.input.zoom = 1;
     this.renderer.clearMap();
@@ -81,6 +86,7 @@ export class GameSession {
     const before = sim.driving;
     this.previous = this.pose();
     this.kick.step(dt);
+    if (!sim.shopInReach()) this.input.shopping = false;
     sim.step(this.command(), dt);
     this.show();
     this.shake = Math.max(this.shake * Math.exp(-CAR_VIEW.shakeFade * dt), Math.min(CAR_VIEW.maxShake, sim.impact * CAR_VIEW.shakePerSpeed));
@@ -103,7 +109,7 @@ export class GameSession {
 
   /** Hands what just happened to everything that draws, sounds or shakes. */
   private show(): void {
-    const { events, player, arsenal } = this.simulation;
+    const { events, player, arsenal, driving } = this.simulation;
     const gun = arsenal.gun && GUNS[arsenal.gun.gun];
     this.input.zoom = gun ? 1 + (gun.zoom - 1) * arsenal.aim : 1;
     for (const event of events) {
@@ -113,9 +119,19 @@ export class GameSession {
         this.kick.hurt(event.amount / HEALTH.full);
         this.hud.hurt(event.amount, event.from, player);
       }
-      if (event.type === 'shot' && event.flesh.length) this.hud.hit(event.flesh.some((f) => f.part === 'head'), event.flesh.some((f) => f.killed));
+      if (event.type === 'shot') {
+        const alive = event.flesh.filter((f) => !f.corpse);
+        if (alive.length) this.hud.hit(alive.some((f) => f.part === 'head'), alive.some((f) => f.killed));
+      }
+      if (event.type === 'runOver') this.shake = Math.max(this.shake, Math.min(CAR_VIEW.maxShake, event.speed * CAR_VIEW.shakePerBody));
       if (event.type === 'wave') this.hud.announce(`WAVE ${event.number}`, `${event.count} zombies are coming`);
       if (event.type === 'cleared') this.hud.announce('WAVE CLEARED', `+${this.simulation.horde!.difficulty.heal}% health`);
+      if (event.type === 'boss') this.hud.announce('THE BOSS', 'It eats cars. Aim for the head.');
+      if (event.type === 'bought') this.hud.bought(event.item);
+      if (event.type === 'supply' && event.kind !== 'medkit') this.hud.announce(...BONUS_NAMES[event.kind]);
+      if (event.type === 'carFire' && event.index === driving) this.hud.announce('CAR ON FIRE', 'Get out before it blows up');
+      if (event.type === 'stab') this.hud.hit(false, event.wound.killed);
+      if (event.type === 'roar') this.kick.explosion(Math.hypot(event.at[0] - player.x, event.at[2] - player.z) + 12);
       if (event.type === 'death') this.lastLook = { yaw: this.input.yaw, pitch: this.input.pitch };
       this.renderer.play(event);
       this.sound.play(event, player);
@@ -125,10 +141,11 @@ export class GameSession {
   private hands(): HandsPose {
     const { arsenal, player: { vx, vz, grounded } } = this.simulation;
     const { state, timer, weapon, aim } = arsenal;
+    const { sinceMelee } = this.simulation;
     const gun = arsenal.gun && GUNS[arsenal.gun.gun];
     const whole = state === 'reloading' ? gun?.reload : state === 'throwing' ? GRENADE.throwDelay : gun?.equip ?? GRENADE.equip;
     const speed = grounded ? Math.hypot(vx, vz) : 0;
-    return { weapon: this.simulation.health.dead ? null : weapon, state, aim, speed, running: speed > PLAYER.walkSpeed * 1.15, progress: 1 - timer / (whole || 1) };
+    return { weapon: this.simulation.health.dead ? null : weapon, state, aim, speed, running: speed > PLAYER.walkSpeed * 1.15, progress: 1 - timer / (whole || 1), knife: sinceMelee < MELEE.seconds ? sinceMelee / MELEE.seconds : null };
   }
 
   /** The view from behind and a little above. It rises over the body when the player dies. */
@@ -172,29 +189,32 @@ export class GameSession {
     // Look direction comes straight from the mouse, so aiming has no added delay.
     const { yaw, pitch } = this.lastLook ?? this.input;
     const { deadFor } = this.simulation;
+    const torch = this.input.torch && deadFor === 0;
     const { fall, slump } = HURT_VIEW;
     const down = Math.min(1, deadFor / fall.seconds) ** 2; // faster and faster, like anything that falls
     this.hud.updateHealth(this.simulation, Math.min(1, deadFor / HEALTH.deathSeconds));
-    const { pickups, grenades } = this.simulation;
+    const { pickups, grenades, supplies } = this.simulation;
     const horde = this.simulation.horde ? { zombies: this.simulation.horde.zombies, behind: (1 - alpha) / SIM.tickRate } : undefined;
-    this.hud.updateHorde(this.simulation);
     const tremble = this.kick.tremble(performance.now() / 1000);
     if (driving === null) {
       const upright = eyeHeight(mix(this.previous.crouch, now.crouch));
       const eye = upright + (fall.eye - upright) * down;
       const [seenYaw, seenPitch] = [yaw + this.kick.yaw + tremble.yaw, pitch + (fall.pitch - pitch) * down + this.kick.pitch + tremble.pitch];
-      const world = { x, y, z, pickups, grenades, horde };
+      const world = { x, y, z, torch, pickups, grenades, supplies, cars, horde };
       if (this.simulation.closeness() === 1) this.renderer.draw({ ...world, yaw: seenYaw, pitch: seenPitch, eye, roll: fall.roll * down, hands: this.hands() });
       else this.renderer.draw({ ...world, ...this.fromBehind(world, upright, yaw + this.kick.yaw + tremble.yaw, pitch + this.kick.pitch + tremble.pitch) });
       this.hud.update(x, z, yaw, null, this.simulation.carInReach() !== null);
+      this.hud.updateHorde(this.simulation, this.input.shopping);
       this.hud.updateWeapon(this.simulation);
       return;
     }
-    const { steer, speed } = cars[driving]!;
+    const car = cars[driving]!;
+    const { steer, speed } = car;
     const turn = Math.atan2(Math.sin(now.yaw - this.previous.yaw), Math.cos(now.yaw - this.previous.yaw));
     const heading = this.previous.yaw + turn * alpha;
-    this.renderer.draw({ x, y, z, yaw: heading, pitch: pitch + (slump.pitch - pitch) * down + tremble.pitch, roll: slump.roll * down, pickups, grenades, horde, car: { index: driving, steer, speed, headYaw: yaw, shake: this.shake } });
-    this.hud.update(x, z, heading, speed, Math.abs(speed) <= VEHICLE.exitSpeed && deadFor === 0);
+    this.renderer.draw({ x, y, z, yaw: heading, pitch: pitch + (slump.pitch - pitch) * down + tremble.pitch, roll: slump.roll * down, torch, pickups, grenades, supplies, cars, horde, car: { index: driving, steer, speed, headYaw: yaw, shake: this.shake } });
+    this.hud.update(x, z, heading, car, deadFor === 0);
+    this.hud.updateHorde(this.simulation, false);
     this.hud.updateWeapon(this.simulation);
   }
 }

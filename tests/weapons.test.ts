@@ -1,3 +1,4 @@
+import { parked } from '../src/sim/vehicle.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { PLAYER } from '../src/config/gameConfig.ts';
@@ -112,7 +113,7 @@ describe('guns', () => {
 });
 
 describe('bullets', () => {
-  const world = new ShotWorld(demo, demo.cars.map((c) => ({ kind: c.kind, x: c.at[0], z: c.at[1], yaw: c.yaw, speed: 0, steer: 0 })));
+  const world = new ShotWorld(demo, demo.cars.map((c) => parked(c.kind, c.at[0], c.at[1], c.yaw)));
   const ray = (from: Vec3, to: Vec3) => {
     const d = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     return world.raycast(from, [(to[0] - from[0]) / d, (to[1] - from[1]) / d, (to[2] - from[2]) / d], 300);
@@ -136,7 +137,7 @@ describe('bullets', () => {
 
   test.runIf(local)('every step of the grid agrees with a plain search on the real map', () => {
     const map = local!;
-    const cars = map.cars.map((c) => ({ kind: c.kind, x: c.at[0], z: c.at[1], yaw: c.yaw, speed: 0, steer: 0 }));
+    const cars = map.cars.map((c) => parked(c.kind, c.at[0], c.at[1], c.yaw));
     const w = new ShotWorld(map, cars);
     let hits = 0;
     for (let i = 0; i < 400; i++) {

@@ -10,6 +10,8 @@ export function element(tag: string, className: string, text = ''): HTMLElement 
 export interface ScreenOptions {
   title: string;
   lines?: string[];
+  /** A line worth celebrating. */
+  record?: string;
   /** Numbers in a row, such as the score. */
   stats?: readonly (readonly [name: string, value: string])[];
   /** Changes the look, such as `dead`. */
@@ -39,6 +41,7 @@ export function showScreen(root: HTMLElement, options: ScreenOptions): () => voi
   const children: Child[] = [
     element('h1', '', options.title),
     ...(options.lines ?? []).map((line) => element('p', '', line)),
+    options.record ? element('p', 'record', options.record) : null,
     options.stats ? stats : null,
     ...buttons,
   ];

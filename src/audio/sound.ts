@@ -1,5 +1,6 @@
 import { AUDIO, SHOT_SOUNDS } from '../config/sounds.ts';
 import { GUNS } from '../config/weapons.ts';
+import { Music } from './music.ts';
 import type { HurtCause } from '../sim/health.ts';
 import type { SimEvent } from '../sim/simulation.ts';
 
@@ -11,6 +12,8 @@ export class Sound {
   private out!: AudioNode;
   private echo!: AudioNode;
   private noise!: AudioBuffer;
+  private score: Music | null = null;
+  musicOn = true;
 
   /** Browsers allow sound only after a click, so this is called from one. A browser without sound plays on in silence. */
   start(): void {
@@ -38,6 +41,19 @@ export class Sound {
     this.context = null;
   }
 
+  /** Keeps the music in step with the danger, 0 to 1. Called every frame of a match. */
+  music(tension: number, dt: number): void {
+    if (!this.context || this.context.state === 'closed') return;
+    if (!this.musicOn) return this.stopMusic();
+    this.score ??= new Music(this.context, this.noise, this.out);
+    this.score.follow(tension, dt);
+  }
+
+  stopMusic(): void {
+    this.score?.dispose();
+    this.score = null;
+  }
+
   /** Paused games are silent. */
   pause(): void {
     void this.context?.suspend().catch(() => {});
@@ -48,7 +64,7 @@ export class Sound {
     const now = this.context.currentTime;
     if (event.type === 'shot') {
       this.shot(event.gun, now);
-      const best = event.flesh.find((f) => f.killed) ?? event.flesh[0];
+      const best = event.flesh.find((f) => f.killed) ?? event.flesh.find((f) => !f.corpse) ?? event.flesh[0];
       if (best) this.wound(best, ear, now);
       if (event.flesh.some((f) => f.part === 'head')) this.headshot(now);
     }
@@ -58,13 +74,29 @@ export class Sound {
     else if (event.type === 'pickup') { this.rustle(now, 0.2, 0.18); this.click(now + 0.06, 1500, 0.2); this.click(now + 0.17, 2300, 0.18); }
     else if (event.type === 'throw') this.rustle(now, 0.28, 0.24, 900);
     else if (event.type === 'bounce') this.at(event.at, ear, 5, (to, near) => this.clink(now, Math.min(1, event.speed / 8) * near, to));
-    else if (event.type === 'explosion') this.explosion(event.at, ear);
+    else if (event.type === 'explosion') {
+      this.explosion(event.at, ear, event.of === 'bomber' ? 0.45 : event.of === 'car' ? 1.25 : 1);
+      if (event.of === 'bomber') this.at(event.at, ear, 14, (to, near) => { this.burst(now, 0.35, 900, 'lowpass', 1.6 * near, to, 2.5); this.tone(now, 260, 45, 0.3, 0.9 * near, to); });
+    }
+    else if (event.type === 'melee') this.rustle(now, 0.16, 0.34, 1700);
+    else if (event.type === 'stab') { this.wound(event.wound, ear, now); this.click(now + 0.02, 3800, 0.12); this.burst(now, 0.08, 520, 'lowpass', 1, this.out, 1.4); }
+    else if (event.type === 'bought') [1568, 2093, 2637].forEach((pitch, i) => { this.tone(now + i * 0.07, pitch, pitch * 0.997, 0.35, 0.16, this.out); this.click(now + i * 0.07, 5200, 0.06); });
+    else if (event.type === 'supply') [330, 495, 660, 990].forEach((pitch, i) => this.tone(now + i * 0.06, pitch, pitch, event.kind === 'medkit' ? 0.3 : 0.9, 0.17, this.out));
+    else if (event.type === 'hiss') this.at(event.at, ear, 8, (to, near) => { this.burst(now, 0.75, 4200, 'highpass', 0.5 * near, to, 0.8); this.growl(now, 0.72, 170, 0.9 * near, to, 1.9); });
+    else if (event.type === 'roar') this.at(event.at, ear, 26, (to, near) => { this.growl(now, 1.7, 58, 1.7 * near, to, 0.8); this.growl(now + 0.05, 1.5, 87, 1.1 * near, to, 0.7); });
+    else if (event.type === 'boss') { this.horn(now); this.growl(now + 0.6, 2.6, 44, 1.6, this.bus(0.9), 0.8); }
+    else if (event.type === 'carFire') this.burst(now, 1.1, 700, 'lowpass', 0.8, this.out, 0.6);
     else if (event.type === 'crash') this.crash(event.speed, now);
     else if (event.type === 'hurt') this.hurt(event.amount, event.cause, now);
     else if (event.type === 'death') this.death(now);
     else if (event.type === 'groan') this.at(event.at, ear, AUDIO.groanHalf, (to, near) => this.groan(now, near, to));
     else if (event.type === 'swing') this.at(event.at, ear, 5, (to, near) => { this.growl(now, 0.5, 125 + Math.random() * 40, 0.9 * near, to); });
     else if (event.type === 'runOver') this.thud(event.speed, now);
+    else if (event.type === 'thump') this.at(event.at, ear, 7, (to, near) => {
+      const force = Math.min(1, event.speed / 7) * near;
+      this.tone(now, 95, 38, 0.14, 0.9 * force, to);
+      this.burst(now, 0.1, 380, 'lowpass', 1.1 * force, to, 0.8);
+    });
     else if (event.type === 'wave') this.horn(now);
     else if (event.type === 'cleared') this.relief(now);
   }
@@ -98,11 +130,11 @@ export class Sound {
     this.click(t + reload * 0.9, 1500, 0.34); // bolt home
   }
 
-  private explosion(at: readonly [number, number, number], ear: Ear): void {
+  private explosion(at: readonly [number, number, number], ear: Ear, level: number): void {
     const far = Math.hypot(at[0] - ear.x, at[1] - ear.y, at[2] - ear.z);
     const t = this.context!.currentTime + far / AUDIO.speed;
     this.at(at, ear, AUDIO.blastHalf, (to, near) => {
-      const mix = this.bus(1.5 * near, to);
+      const mix = this.bus(1.5 * near * level, to);
       const clear = 700 + 5200 * near; // air swallows the high part
       this.burst(t, 0.07, clear, 'lowpass', 1.6, mix, 0.7);
       this.burst(t, 0.9, 420 + 500 * near, 'lowpass', 1.5, mix, 0.7);
@@ -132,12 +164,13 @@ export class Sound {
   }
 
   /** A bullet in a body, and a tick in the ear that tells it counted. */
-  private wound({ at, part, killed }: { at: readonly [number, number, number]; part: string; killed: boolean }, ear: Ear, t: number): void {
+  private wound({ at, part, killed, corpse }: { at: readonly [number, number, number]; part: string; killed: boolean; corpse: boolean }, ear: Ear, t: number): void {
     this.at(at, ear, 18, (to, near) => {
       this.burst(t + 0.02, 0.09, part === 'head' ? 1500 : 620, 'lowpass', 1.1 * near, to, 1.5);
       if (killed) this.growl(t + 0.05, 0.7, 105, 0.7 * near, to, 0.45);
     });
-    this.click(t + 0.03, killed ? 1250 : 2500, killed ? 0.2 : 0.12);
+    // A body that was dead already does not count, so there is no tick.
+    if (!corpse) this.click(t + 0.03, killed ? 1250 : 2500, killed ? 0.2 : 0.12);
   }
 
   /** A crack and a bright bell above the noise of the shot. */

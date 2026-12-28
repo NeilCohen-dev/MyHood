@@ -57,6 +57,11 @@ export class LyingWeapons {
     for (const id of over) this.take(this.thrown, id);
   }
 
+  /** At night the glint would glare: 1 is full brightness. */
+  set light(light: number) {
+    this.glint.color.multiplyScalar(light);
+  }
+
   dispose(): void {
     this.glint.map?.dispose();
     this.glint.dispose();

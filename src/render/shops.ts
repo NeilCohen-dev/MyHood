@@ -246,6 +246,8 @@ export function buildShops(map: GameMap): THREE.Object3D[] {
     if (!view) {
       const texture = interior(shop.kind);
       inside.set(shop.kind, (view = new THREE.MeshStandardMaterial({ map: texture, emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: 0.16, roughness: 1 })));
+      const lit = view as THREE.MeshStandardMaterial;
+      lit.userData.night = () => { lit.emissiveIntensity = 0.95; };
     }
     for (const { x, y, w, h } of panes) {
       const pane = new THREE.PlaneGeometry(w, h).translate(x, y, 0.012);
@@ -256,7 +258,9 @@ export function buildShops(map: GameMap): THREE.Object3D[] {
     }
     const wide = shop.kind === 'grocery' ? sign.w * 0.53 : sign.w;
     const plate = new THREE.PlaneGeometry(wide, sign.h).translate(sign.x, sign.y, sign.z ?? (shop.kind === 'grocery' ? 0.148 : 0.082));
-    const board = new THREE.Mesh(plate, new THREE.MeshStandardMaterial({ map: signTexture(shop.text, sign.ground, sign.ink, wide / sign.h), roughness: 0.5 }));
+    const paint = new THREE.MeshStandardMaterial({ map: signTexture(shop.text, sign.ground, sign.ink, wide / sign.h), roughness: 0.5 });
+    paint.userData.night = () => Object.assign(paint, { emissive: new THREE.Color(0xffffff), emissiveMap: paint.map, emissiveIntensity: 0.6 });
+    const board = new THREE.Mesh(plate, paint);
     group.add(body, board);
     return group;
   });

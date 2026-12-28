@@ -67,6 +67,11 @@ export class Effects {
     this.group.add(this.scorches, this.holes, this.caseMesh, this.tracerMesh, this.cloud);
   }
 
+  /** How bright smoke and dust are: 1 by day. */
+  set light(light: number) {
+    this.cloud.material.uniforms.uLight!.value = light;
+  }
+
   /** What a bullet leaves where it lands. `weight` below 1 makes it smaller, for pellets. */
   impact({ point, normal, surface }: RayHit, weight = 1): void {
     const out = new THREE.Vector3(...normal);
@@ -93,21 +98,60 @@ export class Effects {
     }
   }
 
-  /** Blood where a body was hit: a dark mist, and drops thrown the way the blow went. */
-  blood(point: Vec3, dir: Vec3, weight = 1): void {
-    const at = new THREE.Vector3(...point);
+  /** Blood where a body was hit: a dark mist, and drops thrown the way the blow went. `carried` along by a car, it stays ahead of the windscreen. */
+  blood(point: Vec3, dir: Vec3, weight = 1, carried: Vec3 = [0, 0, 0]): void {
+    const carry = new THREE.Vector3(...carried).multiplyScalar(1.3);
+    const moving = carry.lengthSq() > 0;
+    const at = new THREE.Vector3(...point).addScaledVector(carry, 0.03);
     const along = new THREE.Vector3(...dir);
     for (let i = 0; i < Math.ceil(4 * weight); i++) {
       const p = this.spawn(at, 0.25 + Math.random() * 0.3, 0.05, 0.5, 0.5, 0);
-      p.velocity.copy(along).multiplyScalar(0.6 + Math.random() * 1.6).add(new THREE.Vector3(spread(0.5), spread(0.4), spread(0.5)));
-      p.drag = 4;
+      p.velocity.copy(along).multiplyScalar(0.6 + Math.random() * 1.6).add(new THREE.Vector3(spread(0.5), spread(0.4), spread(0.5))).add(carry);
+      p.drag = moving ? 0.3 : 4;
       p.color.setRGB(0.16, 0.012, 0.01);
     }
     for (let i = 0; i < Math.ceil(8 * weight); i++) {
       const p = this.spawn(at, 0.35 + Math.random() * 0.3, 0.012 + Math.random() * 0.012, 0, 0.95, 0);
-      p.velocity.copy(along).multiplyScalar(1 + Math.random() * 3.5).add(new THREE.Vector3(spread(1.4), spread(1.2) + 0.9, spread(1.4)));
+      p.velocity.copy(along).multiplyScalar(1 + Math.random() * 3.5).add(new THREE.Vector3(spread(1.4), spread(1.2) + 0.9, spread(1.4))).add(carry);
       p.gravity = 9.8;
       p.color.setRGB(0.1, 0.006, 0.006);
+    }
+  }
+
+  /** A bomber: a wet burst of dark mist, shreds and foul steam. */
+  burst([x, y, z]: Vec3, floor: number): void {
+    const at = new THREE.Vector3(x, y, z);
+    for (let i = 0; i < 34; i++) {
+      const p = this.spawn(at, 0.5 + Math.random() * 0.8, 0.35 + Math.random() * 0.45, 1.5, 0.75, 0);
+      p.velocity.set(spread(6), spread(3) + 1.5, spread(6));
+      p.drag = 4.5;
+      if (i % 3) p.color.setRGB(0.17, 0.016, 0.012);
+      else p.color.setRGB(0.3, 0.27, 0.08);
+    }
+    for (let i = 0; i < 60; i++) {
+      const p = this.spawn(at, 0.6 + Math.random() * 0.8, 0.02 + Math.random() * 0.05, 0, 1, 0);
+      p.velocity.set(spread(9), 1 + Math.random() * 7, spread(9));
+      p.gravity = 9.8;
+      p.color.setRGB(0.12 + Math.random() * 0.08, 0.01, 0.008);
+    }
+    this.scorch(x, floor, z);
+  }
+
+  /** One frame of a damaged car: `smoke` from 0 to 1, and flames once it burns. (x, y, z) is the bonnet. */
+  smolder(x: number, y: number, z: number, smoke: number, burning: boolean, dt: number): void {
+    const wide = burning ? 0.7 : 0.35;
+    if (Math.random() < (5 + 20 * smoke) * dt) {
+      const p = this.spawn(new THREE.Vector3(x + spread(wide), y, z + spread(wide)), 1.3 + Math.random() * 1.5, 0.22, 0.75, 0.2 + 0.42 * smoke, 0);
+      p.velocity.set(spread(0.3) + 0.35, 1.3 + Math.random(), spread(0.3));
+      p.drag = 0.5;
+      const shade = 0.45 - 0.38 * smoke;
+      p.color.setRGB(shade, shade, shade);
+    }
+    if (!burning) return;
+    for (let due = 70 * dt; Math.random() < due; due--) {
+      const p = this.spawn(new THREE.Vector3(x + spread(wide), y - 0.1, z + spread(wide)), 0.3 + Math.random() * 0.4, 0.2 + Math.random() * 0.16, 0.35, 0.42, 0.8);
+      p.velocity.set(spread(0.3), 1.1 + Math.random() * 1.5, spread(0.3));
+      p.color.setRGB(2.6, 0.62 + Math.random() * 0.45, 0.09);
     }
   }
 
@@ -137,23 +181,25 @@ export class Effects {
     this.nextCase = (this.nextCase + 1) % CASES;
   }
 
-  explosion([x, y, z]: Vec3, floor: number): void {
+  /** `big` is its size compared to a grenade. */
+  explosion([x, y, z]: Vec3, floor: number, big = 1): void {
     const at = new THREE.Vector3(x, y + 0.2, z);
-    const flash = this.spawn(at, 0.12, 3.2, 10, 1, 1);
+    const flash = this.spawn(at, 0.12, 3.2 * big, 10, 1, 1);
     flash.color.setRGB(14, 10, 6);
-    for (let i = 0; i < 26; i++) {
-      const p = this.spawn(at, 0.28 + Math.random() * 0.4, 0.5 + Math.random() * 0.6, 2.4, 0.9, 0.75);
-      p.velocity.set(spread(6), Math.random() * 6, spread(6));
-      p.drag = 5;
-      p.color.setRGB(6.5, 2.4 + Math.random(), 0.6);
-    }
     for (let i = 0; i < 46; i++) {
-      const p = this.spawn(at, 1.6 + Math.random() * 2.6, 0.7 + Math.random() * 0.7, 0.95, 0.62, 0);
-      p.velocity.set(spread(5), 0.6 + Math.random() * 5.5, spread(5));
+      const p = this.spawn(at, 1.6 + Math.random() * 2.6, (0.7 + Math.random() * 0.7) * big, 0.95 * big, 0.62, 0);
+      p.velocity.set(spread(5), 0.6 + Math.random() * 5.5, spread(5)).multiplyScalar(big);
       p.drag = 2.6;
       p.gravity = -0.5;
       const shade = 0.13 + Math.random() * 0.24;
       p.color.setRGB(shade * 1.05, shade, shade * 0.94);
+    }
+    // Drawn after the smoke, so the fire shines through it.
+    for (let i = 0; i < 26; i++) {
+      const p = this.spawn(at, (0.28 + Math.random() * 0.4) * big, (0.5 + Math.random() * 0.6) * big, 2.4, 0.9, 0.75);
+      p.velocity.set(spread(6), Math.random() * 6, spread(6)).multiplyScalar(big);
+      p.drag = 5;
+      p.color.setRGB(6.5, 2.4 + Math.random(), 0.6);
     }
     for (let i = 0; i < 34; i++) {
       // Dust that rolls away along the ground.
@@ -173,6 +219,10 @@ export class Effects {
       else p.color.setRGB(0.12, 0.1, 0.08);
     }
     if (y - floor > 1.2) return; // went off in the air
+    this.scorch(x, floor, z);
+  }
+
+  private scorch(x: number, floor: number, z: number): void {
     this.matrix.compose(new THREE.Vector3(x, floor + 0.015, z), this.turn.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, Math.random() * 6)), this.one);
     this.scorches.setMatrixAt(this.nextScorch, this.matrix);
     this.nextScorch = (this.nextScorch + 1) % SCORCHES;
@@ -291,7 +341,7 @@ function buildCloud(): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMat
   }
   geometry.instanceCount = 0;
   const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, toneMapped: false,
+    transparent: true, depthWrite: false, toneMapped: false, uniforms: { uLight: { value: 1 } },
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: `
       attribute vec4 place, look; attribute vec3 tint; varying vec2 vAt; varying vec4 vLook; varying vec3 vTint;
@@ -303,7 +353,7 @@ function buildCloud(): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMat
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: `
-      varying vec2 vAt; varying vec4 vLook; varying vec3 vTint;
+      varying vec2 vAt; varying vec4 vLook; varying vec3 vTint; uniform float uLight;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -318,7 +368,7 @@ function buildCloud(): THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMat
           shade = 0.62 + n * 0.62;
         }
         float a = cover * vLook.y;
-        gl_FragColor = vec4(vTint * shade * a, a * (1.0 - vLook.z));
+        gl_FragColor = vec4(vTint * mix(uLight, 1.0, vLook.z) * shade * a, a * (1.0 - vLook.z));
       }`,
   });
   const mesh = new THREE.Mesh(geometry, material);

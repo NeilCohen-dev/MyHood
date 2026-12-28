@@ -110,8 +110,36 @@ Holding `Tab` crouches. The simulation owns it (`PlayerState.crouch`, 0 to 1), a
 - `config/modes.ts` holds the four difficulties and everything zombies can do. `sim/horde.ts` runs waves, movement, blows and the score; `Simulation` has one only in that mode.
 - `sim/wayfinder.ts` floods the squares around the player about three times a second, and all zombies follow the same flood, so a bigger crowd costs almost nothing more. Whoever finds no way for some seconds is taken out and arrives elsewhere.
 - They arrive on streets the player can walk to, out of sight if possible. All randomness comes from the simulation's own generator, so the same commands give the same match.
+- `sim/corpse.ts` moves the dead as a stick that falls, flies, bounces and comes to rest (`config/corpse.ts`). A moving car kills whoever it meets and throws them ahead; bullets and grenades move bodies too, without counting as hits. Bodies are stopped by walls but, like everyone, not by what they fly over.
 - `render/crowd.ts` draws each with one mesh and uses bodies again.
+- `config/breeds.ts` holds the kinds (walker, runner, brute, bomber, and a boss every five waves), `config/people.ts` how each looks. A bomber hisses, swells and bursts; shooting it from afar sets it off there. The boss charges, and its blows wreck cars.
+- `X` stabs with a knife (`MELEE` in `config/weapons.ts`): for when the magazine is empty.
+- To play by script and look at one moment: `tools/dev/play.js`.
 - Free Roam is the same game without a horde. PvP is shown as coming soon: it needs a server (see [security](SECURITY.md)).
+
+## Money, shop and supplies
+
+- Kills and cleared waves pay (`config/economy.ts`). `sim/shop.ts` sells at one counter only: the shopfront of kind `SHOP.kind`, the kiosk. A map without one has no shop. `B` opens the list there and the number keys buy; the game goes on meanwhile. `N` calls the next wave early.
+- A client asks for "item 3". The simulation checks place, price and stock.
+- `sim/supplies.ts` lays first-aid kits along the streets and lets the dead drop bonuses: double damage, full ammo, and a bomb that clears the street (`config/supplies.ts`).
+
+## Broken cars
+
+Crashes, bullets, blasts and zombie blows wear a car down (`CAR_HEALTH` in `gameConfig.ts`): it smokes, then loses power, then burns for some seconds and blows up. A burning car can be left at higher speed than others. The wreck stays, still blocks the way and cannot be driven. Neighbouring cars take part of the blast, so a row of them can go up one after the other.
+
+## Night
+
+The menu switches between day and night (`config/times.ts`); the map view is built anew for it. The simulation does not know what time it is.
+
+- `render/nightSky.ts` paints stars and moon; the moon takes over the light that casts shadows.
+- `render/nightLights.ts` has a fixed number of real lights, set by the graphics quality, that move to the nearest lamps and shops. All others are painted glow. Each real light costs time on every pixel, so do not add many. Measured at night, high quality, 1200 x 700: 44 to 49 frames per second, also with 34 zombies.
+- Lamps, windows, signs and shop interiors carry `userData.night`, which lights them up.
+- The torch (`T`) and headlights are one spot light. It casts no shadows, so it shines through walls; the owner's own hands get only a trace of it (`render/torchless.ts`).
+
+## Music and records
+
+- `app/tension.ts` turns wave, closeness of the crowd, wounds and the boss into one number, and `audio/music.ts` plays to it. The menu can switch music off.
+- `app/records.ts` keeps the best wave, score and kills of each difficulty in the browser.
 
 ## Entry screen
 

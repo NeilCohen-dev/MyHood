@@ -5,6 +5,8 @@ import { DIFFICULTIES, DIFFICULTY_IDS, ZOMBIE, type DifficultyId } from '../src/
 import { GUNS } from '../src/config/weapons.ts';
 import type { GameMap } from '../src/map/types.ts';
 import { validateMap } from '../src/map/validateMap.ts';
+import { CollisionWorld } from '../src/sim/collision.ts';
+import { stepCorpse, throwBody } from '../src/sim/corpse.ts';
 import type { Zombie } from '../src/sim/horde.ts';
 import { IDLE, Simulation, type PlayerCommand, type SimEvent } from '../src/sim/simulation.ts';
 
@@ -141,6 +143,65 @@ describe('zombies', () => {
     const ids = group.map((z) => z.id);
     run(sim, ZOMBIE.lies + 0.5);
     expect(sim.horde!.zombies.some((z) => ids.includes(z.id))).toBe(false);
+  });
+
+  /** One dead zombie lying at (0, -8), seen by a player who stands at the origin. */
+  const lying = () => {
+    const sim = start(field(), 'easy');
+    run(sim, ZOMBIE.calm + 0.1);
+    while (alive(sim).length === 0) run(sim, DT);
+    const z = alive(sim)[0]!;
+    hold(z, 0, -8);
+    z.yaw = Math.PI / 2;
+    sim.horde!.hurt(z, 1e6);
+    run(sim, 1.2);
+    return { sim, z, c: z.corpse! };
+  };
+
+  test('a bullet lifts a body on the ground a little, and it lies flat again', () => {
+    const { sim, c } = lying();
+    expect(c.state).toBe('rests');
+    const pitch = Math.atan2(c.y - PLAYER.eyeHeight, Math.hypot(c.x, c.z));
+    const command = { aim: true, firstPerson: true, pitch, yaw: Math.atan2(-c.x, -c.z) };
+    run(sim, 0.5, command);
+    const [kills, low] = [sim.horde!.kills, c.y];
+    const wounds = run(sim, DT * 2, { ...command, fire: true }).flatMap((e) => (e.type === 'shot' ? e.flesh : []));
+    expect(wounds).toMatchObject([{ corpse: true, killed: false }]);
+    let top = 0;
+    run(sim, 2, command, () => (top = Math.max(top, c.y - low)));
+    expect(top).toBeGreaterThan(0.06);
+    expect(top).toBeLessThan(0.4);
+    expect(c.state).toBe('rests');
+    expect(c.y).toBeCloseTo(low);
+    expect(sim.horde!.kills).toBe(kills);
+  });
+
+  test.each([2, 8, 20])('a car at %i m/s kills whoever it meets and throws them ahead', (speed) => {
+    const sim = start(field({ cars: [{ at: [1.6, 0], yaw: 0, kind: 'hatch' }] }), 'nightmare');
+    run(sim, ZOMBIE.calm + 0.1);
+    while (alive(sim).length === 0) run(sim, DT);
+    sim.step({ ...IDLE, use: true }, DT);
+    const [car, z] = [sim.cars[0]!, alive(sim)[0]!];
+    hold(z, car.x + 0.3, car.z - 2.9);
+    car.speed = speed;
+    run(sim, 0.4, { forward: 1 });
+    expect(z.deadFor).toBeGreaterThan(0);
+    const from = z.corpse!.z;
+    let top = 0;
+    run(sim, 6, {}, () => (top = Math.max(top, z.corpse!.y)));
+    expect(top).toBeGreaterThan(0.3);
+    if (speed > 5) expect(from - z.corpse!.z).toBeGreaterThan(speed * 0.4);
+    expect(z.corpse!.state).toBe('rests');
+    expect(Number.isFinite(z.x + z.y + z.z)).toBe(true);
+  });
+
+  test('a thrown body does not go through a wall', () => {
+    const { c } = lying();
+    const world = new CollisionWorld(field({ barriers: [{ kind: 'plaster', from: [-20, -12], to: [20, -12], height: 2.5 }] }));
+    throwBody(c, 3, 5, -24, 6);
+    for (let i = 0; i < 240; i++) stepCorpse(c, world, () => 0, DT);
+    expect(c.z).toBeGreaterThan(-12);
+    expect(c.state).toBe('rests');
   });
 
   test('a fast car runs them over', () => {

@@ -4,6 +4,9 @@ import type { PlayerCommand } from '../sim/simulation.ts';
 /** Keys that take a slot in hand, in the order of SLOTS. */
 const SLOT_KEYS = [['Digit1'], ['Digit2'], ['Digit3', 'KeyG']];
 
+/** Keys that buy while the shop is open, in the order of its list. */
+const BUY_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `Digit${n}`);
+
 /** Turns keyboard and mouse into player commands. The view angle survives a pause. */
 export class KeyboardMouse {
   yaw = 0;
@@ -14,6 +17,10 @@ export class KeyboardMouse {
   zoom = 1;
   /** Switched by V. */
   firstPerson = false;
+  /** Switched by T: the torch at night. */
+  torch = true;
+  /** Switched by B; the numbers then buy instead of changing weapons. The session closes it away from the shop. */
+  shopping = false;
   private readonly held = new Set<string>();
   /** Pressed since the last command, so a click shorter than one tick is not lost. */
   private readonly tapped = new Set<string>();
@@ -38,6 +45,8 @@ export class KeyboardMouse {
       // Tab would move the focus off the game.
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       if (e.code === 'KeyV' && !e.repeat) this.firstPerson = !this.firstPerson;
+      if (e.code === 'KeyT' && !e.repeat) this.torch = !this.torch;
+      if (e.code === 'KeyB' && !e.repeat) this.shopping = !this.shopping;
       if (!e.repeat) this.press(e.code);
     }, { signal });
     window.addEventListener('keyup', (e) => {
@@ -94,7 +103,8 @@ export class KeyboardMouse {
   /** What the player asks for in the next tick. */
   command(): PlayerCommand {
     const axis = (plus: string[], minus: string[]) => Number(this.any(plus)) - Number(this.any(minus));
-    const slot = SLOT_KEYS.findIndex((keys) => keys.some((k) => this.tapped.has(k))) + 1;
+    const buy = this.shopping ? BUY_KEYS.findIndex((k) => this.tapped.has(k)) + 1 : 0;
+    const slot = this.shopping ? 0 : SLOT_KEYS.findIndex((keys) => keys.some((k) => this.tapped.has(k))) + 1;
     const command = {
       strafe: axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']),
       forward: axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']),
@@ -110,6 +120,9 @@ export class KeyboardMouse {
       slot,
       cycle: this.cycle,
       firstPerson: this.firstPerson,
+      melee: this.any(['KeyX', 'Mouse1']),
+      buy,
+      ready: this.any(['KeyN']),
     };
     this.tapped.clear();
     this.cycle = 0;

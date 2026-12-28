@@ -1,3 +1,5 @@
+import type { BreedId } from './breeds.ts';
+
 type P = readonly [x: number, y: number, z: number];
 
 /** Joints of a person standing with the arms a little out, metres; they face -z and their right is +x. Left ones are mirrored. */
@@ -31,6 +33,10 @@ export interface Outfit {
   rotten: boolean;
   /** Edge of the grid the shapes are cut on: people seen in numbers get by with a coarser one. */
   detail: number;
+  /** Added all around the trunk and limbs, metres. */
+  bulk?: number;
+  /** Radius of a swollen belly. */
+  belly?: number;
 }
 
 /** Stand-in until the friends' own characters arrive. */
@@ -43,7 +49,18 @@ export const ZOMBIE_OUTFITS: readonly Outfit[] = [
   { skin: 0x7f8568, hair: 0x2a241e, top: 0x8d8b80, legs: 0x35363b, shoes: 0x26231f, soles: 0x6b665c, gloves: null, hood: false, rotten: true, detail: 0.024 },
   { skin: 0x8b8b72, hair: 0x15120f, top: 0x5c2e2a, legs: 0x33405a, shoes: 0x3a3a3d, soles: 0x8a867c, gloves: null, hood: true, rotten: true, detail: 0.024 },
   { skin: 0x76806c, hair: 0x6a655c, top: 0x3c4a5e, legs: 0x5a5140, shoes: 0x2b211a, soles: 0x3d3830, gloves: null, hood: false, rotten: true, detail: 0.024 },
+  // Runner: thin.
+  { skin: 0x9a9484, hair: 0x1a1512, top: 0x2f5450, legs: 0x23262b, shoes: 0x5a2a26, soles: 0xb8b4a8, gloves: null, hood: false, rotten: true, detail: 0.024, bulk: -0.007 },
+  // Brute: a heavy man in work clothes.
+  { skin: 0x6f755f, hair: 0x1b1714, top: 0x33372f, legs: 0x262b36, shoes: 0x1c1a18, soles: 0x2f2b27, gloves: null, hood: false, rotten: true, detail: 0.024, bulk: 0.034, belly: 0.13 },
+  // Bomber: swollen and sallow.
+  { skin: 0xa39a55, hair: 0x4a4233, top: 0x8c8a4c, legs: 0x4a4438, shoes: 0x2b2722, soles: 0x57524a, gloves: null, hood: false, rotten: true, detail: 0.024, bulk: 0.012, belly: 0.205 },
+  // Boss.
+  { skin: 0x5d5148, hair: 0x0d0b0a, top: 0x2a1614, legs: 0x17181b, shoes: 0x0f0f10, soles: 0x1c1b1a, gloves: null, hood: true, rotten: true, detail: 0.022, bulk: 0.042, belly: 0.12 },
 ];
+
+/** The outfits each kind of zombie comes in, by number. */
+export const BREED_OUTFITS: Readonly<Record<BreedId, readonly number[]>> = { walker: [0, 1, 2], runner: [3], brute: [4], bomber: [5], boss: [6] };
 
 /** How people move. For show only. */
 export const GAIT = {
@@ -59,4 +76,6 @@ export const GAIT = {
   turnSpeed: 7,
   /** Seconds to fall over. */
   fall: 0.8,
+  /** The same for someone who is thrown. */
+  limp: 0.2,
 } as const;

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ZOMBIE } from '../config/modes.ts';
-import { ZOMBIE_OUTFITS } from '../config/people.ts';
+import { BOMBER } from '../config/breeds.ts';
+import { BREED_OUTFITS, ZOMBIE_OUTFITS } from '../config/people.ts';
 import type { Zombie } from '../sim/horde.ts';
 import { buildFigure, type Figure } from './figure.ts';
 import { Person } from './person.ts';
@@ -9,21 +10,21 @@ import { Person } from './person.ts';
 /** Zombies as the simulation has them, and how many seconds the picture is behind its last tick. */
 export interface HordePose { zombies: readonly Zombie[]; behind: number }
 
-/** The looks zombies come in. Everything on one is a single mesh, so each costs one draw call. */
-export function buildZombies(): Figure[] {
-  return ZOMBIE_OUTFITS.map((outfit) => {
+/** The looks zombies come in, one at a time because each takes a moment. Everything on one is a single mesh, so each costs one draw call. */
+export function* buildZombies(): Generator<Figure> {
+  for (const outfit of ZOMBIE_OUTFITS) {
     const parts = buildFigure(outfit);
     const geometry = mergeGeometries(parts.meshes.map((m) => m.geometry));
     parts.dispose();
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, envMapIntensity: 0.8 });
-    return {
+    yield {
       meshes: [{ geometry, material }],
       dispose() {
         geometry.dispose();
         material.dispose();
       },
     };
-  });
+  }
 }
 
 interface Body { person: Person; look: number; used: boolean }
@@ -46,17 +47,22 @@ export class Crowd {
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const body of this.active.values()) body.used = false;
     for (const z of pose?.zombies ?? []) {
-      const body = this.active.get(z.id) ?? this.take(z.id);
+      const body = this.active.get(z.id) ?? this.take(z);
       body.used = true;
-      const [x, at] = [z.x - z.vx * pose!.behind, z.z - z.vz * pose!.behind];
+      const c = z.corpse;
+      const { vx, vz } = c ?? z;
+      const [x, at] = [z.x - vx * pose!.behind, z.z - vz * pose!.behind];
       // The dead sink away at the very end instead of vanishing.
       const sunk = Math.max(0, z.deadFor - ZOMBIE.lies + 1.5) * 0.35;
-      this.sphere.center.set(x, z.y + 1, at);
+      this.sphere.center.set(x, z.y + z.size, at);
       const { person } = body;
       person.group.visible = this.frustum.intersectsSphere(this.sphere);
       if (!person.group.visible) continue;
       person.update({
-        x, y: z.y - sunk, z: at, yaw: z.yaw, pitch: 0, vx: z.vx, vz: z.vz, crouch: 0, grounded: true, deadFor: z.deadFor,
+        x, y: z.y - (c ? c.vy * pose!.behind : 0) - sunk, z: at, yaw: z.yaw, pitch: 0, vx: z.vx, vz: z.vz, crouch: 0,
+        // A bomber swells and trembles before it bursts.
+        size: z.size * (z.fuse === null ? 1 : 1 + 0.16 * (1 - z.fuse / BOMBER.fuse) + Math.sin(z.fuse * 90) * 0.02), grounded: true, deadFor: z.deadFor,
+        ...(c && { tumble: { tilt: c.tilt - c.spin * pose!.behind, loose: c.state === 'loose', flail: c.state === 'loose' ? Math.min(1, Math.hypot(vx, c.vy, vz) / 7) : 0 } }),
         prowl: { strike: z.strike === null ? 0 : z.strike / ZOMBIE.blow, seed: z.id * 2.4 },
       }, dt);
     }
@@ -72,8 +78,9 @@ export class Crowd {
     this.active.get(id)?.person.hit();
   }
 
-  private take(id: number): Body {
-    const look = id % this.figures.length;
+  private take({ id, breed }: Zombie): Body {
+    const looks = BREED_OUTFITS[breed];
+    const look = looks[id % looks.length]!;
     const at = this.free.findIndex((b) => b.look === look);
     const body = at >= 0 ? this.free.splice(at, 1)[0]! : { person: new Person(this.figures[look]!), look, used: true };
     if (at < 0) this.group.add(body.person.group);

@@ -3,6 +3,8 @@ import { HANDS } from '../config/gameConfig.ts';
 import { WEAPON_MODELS } from '../config/weaponModels.ts';
 import { GUNS, WEAPON_IDS, type GunId, type WeaponId } from '../config/weapons.ts';
 import { buildHands, type Hands } from './hands.ts';
+import { buildKnife } from './knife.ts';
+import { TORCHLESS } from './torchless.ts';
 import { MuzzleFlash } from './muzzleFlash.ts';
 import type { HandsPose } from './person.ts';
 import type { WeaponMeshes, WeaponPart } from './weaponModels.ts';
@@ -21,6 +23,8 @@ export class ViewModel {
   private readonly held: Record<WeaponId, Held>;
   private readonly hands: Hands;
   private readonly flash = new MuzzleFlash(closeUp);
+  /** The left fist with the knife. */
+  private readonly blade = new THREE.Group();
   private kick = 0;
   private sinceShot = 10;
   private steps = 0;
@@ -51,7 +55,14 @@ export class ViewModel {
     for (const hand of [this.hands.grip, this.hands.cradle]) {
       hand.traverse((o) => { if (o instanceof THREE.Mesh) o.material = closeMaterial(o.material as THREE.Material); });
     }
-    this.group.add(this.holder);
+    const fist = this.hands.grip.clone();
+    fist.scale.x = -1; // the same hand, mirrored
+    const knife = buildKnife();
+    knife.material = closeUp(knife.material as THREE.Material);
+    knife.rotation.x = -0.85; // held loosely, the point leaning forward
+    this.blade.add(fist, knife);
+    this.blade.visible = false;
+    this.group.add(this.holder, this.blade);
     this.group.matrixAutoUpdate = false;
     this.group.traverse((o) => {
       o.frustumCulled = false;
@@ -71,7 +82,10 @@ export class ViewModel {
   /** `hide` leaves the hands out, as when looking through a telescopic sight or driving. */
   update(camera: THREE.PerspectiveCamera, pose: HandsPose, hide: boolean, dt: number): void {
     const { weapon } = pose;
-    this.group.visible = weapon !== null && !hide;
+    const { knife } = pose;
+    this.group.visible = (weapon !== null || knife !== null) && !hide;
+    this.holder.visible = weapon !== null;
+    this.blade.visible = knife !== null;
     this.sinceShot += dt;
     if (weapon !== this.shown) {
       if (this.shown) this.held[this.shown].root.visible = false;
@@ -79,14 +93,19 @@ export class ViewModel {
       this.shown = weapon;
       this.tilt = 0;
     }
-    if (!weapon) return;
-    const model = WEAPON_MODELS[weapon];
-    const gun = weapon === 'grenade' ? null : GUNS[weapon];
-
+    if (!weapon && knife === null) return;
     // Drawn as with a narrower lens, whatever the view of the world.
     const scale = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(HANDS.fov / 2));
     this.group.matrix.copy(camera.matrixWorld).scale(new THREE.Vector3(scale, scale, 1));
     this.group.matrixWorldNeedsUpdate = true;
+    if (knife !== null) {
+      const [back, out] = [smooth(knife, 0, 0.18) * (1 - smooth(knife, 0.18, 0.34)), smooth(knife, 0.18, 0.34) * (1 - smooth(knife, 0.52, 1))];
+      this.blade.position.set(-0.24 - 0.04 * back + 0.2 * out, -0.34 + 0.16 * back + 0.2 * out, -0.34 + 0.05 * back - 0.2 * out);
+      this.blade.rotation.set(0.45 - 0.2 * out, -0.35 * out, 0.35 * back - 0.75 * out, 'YXZ');
+    }
+    if (!weapon) return this.group.updateMatrixWorld(true);
+    const model = WEAPON_MODELS[weapon];
+    const gun = weapon === 'grenade' ? null : GUNS[weapon];
 
     const calm = 1 - pose.aim * 0.85;
     this.pace = ease(this.pace, Math.min(1.6, pose.speed / 5), 10, dt);
@@ -135,7 +154,7 @@ export class ViewModel {
       const reach = smooth(this.sinceShot, 0.15, 0.35) - smooth(this.sinceShot, 0.95, 1.15);
       grip.position.set((model.port[0] + 0.02) * reach, model.port[1] * reach, model.port[2] * reach + parts.slide.position.z);
     }
-    cradle.visible = model.support !== undefined;
+    cradle.visible = model.support !== undefined && knife === null;
     if (model.support && model.port) {
       const away = gun?.oneByOne ? (state === 'reloading' ? Math.sin(Math.PI * Math.min(1, p)) : 0) : smooth(loading, 0.02, 0.14) * (1 - smooth(loading, 0.76, 0.92));
       const [s, t] = [model.support, model.port];
@@ -150,7 +169,7 @@ export class ViewModel {
     const materials = new Set<THREE.Material>();
     this.flash.dispose();
     this.flash.group.removeFromParent();
-    const hands = [this.hands.grip, this.hands.cradle];
+    const hands = [this.hands.grip, this.hands.cradle, this.blade];
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) materials.add(o.material as THREE.Material); });
     // Weapon shapes and pictures belong to the loaded models and are used again.
     for (const own of hands) own.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
@@ -189,6 +208,7 @@ function closeUp<T extends THREE.Material>(material: T): T {
   const b = SLICE / (1 / NEAREST - 1 / FARTHEST);
   const a = -1 + b / NEAREST;
   material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', TORCHLESS);
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n  gl_Position.z = gl_Position.w * ${a.toFixed(8)} - ${b.toFixed(8)};`);
   };
   return material;

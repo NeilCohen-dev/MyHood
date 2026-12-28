@@ -40,10 +40,10 @@ export class Foliage {
   private readonly detailDistance: number;
   private last: { x: number; z: number } | null = null;
 
-  constructor(map: GameMap, assets: Assets, detailDistance: number) {
+  constructor(map: GameMap, assets: Assets, detailDistance: number, night: boolean) {
     this.detailDistance = detailDistance;
     const texture = leafClusterTexture();
-    const leaves = leafMaterial(texture, this.time);
+    const leaves = leafMaterial(texture, this.time, night ? 0.035 : 1);
     const shadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: texture, alphaTest: 0.4, side: THREE.DoubleSide });
     const bark = photoMaterial(assets.textures.bark);
 
@@ -165,13 +165,14 @@ function leafClusterTexture(): THREE.Texture {
   return texture;
 }
 
-function leafMaterial(map: THREE.Texture, time: { value: number }): THREE.MeshPhysicalMaterial {
+function leafMaterial(map: THREE.Texture, time: { value: number }, daylight: number): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1, specularIntensity: 0.12, envMapIntensity: 1.5,
   });
   material.alphaToCoverage = true;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
+    shader.uniforms.uDaylight = { value: daylight };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;')
       .replace('#include <project_vertex>', `
@@ -181,11 +182,12 @@ function leafMaterial(map: THREE.Texture, time: { value: number }): THREE.MeshPh
         vec4 mvPosition = modelViewMatrix * worldAt;
         gl_Position = projectionMatrix * mvPosition;`);
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uDaylight;')
       // Cards are lit by the shape of the crown, not by which side of the card is seen.
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       // Sunlight coming through the leaves.
       .replace('#include <emissivemap_fragment>', `
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.3, 0.36, 0.14);`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.3, 0.36, 0.14) * uDaylight;`);
   };
   return material;
 }

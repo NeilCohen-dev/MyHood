@@ -34,7 +34,7 @@ export const ZOMBIE = {
   radius: 0.34,
   /** Seconds before the first wave and between two of them. */
   calm: 6,
-  pause: 9,
+  pause: 20,
   /** Added by every wave: share of health, and metres per second. */
   tougher: 0.1,
   faster: 0.22,
@@ -50,14 +50,16 @@ export const ZOMBIE = {
   /** Damage of a grenade compared to what a living person takes. */
   blast: 2.2,
   turn: 6,
+  /** However late the wave: a runner always gets away. */
+  fastest: 8.2,
   /** They arrive at these distances along the streets, metres. */
   arrive: [22, 48],
   /** Forgotten after so many seconds without a way to the player, or without getting anywhere; another comes instead. */
   lost: 4,
   /** How long the dead stay. */
   lies: 14,
-  /** Cars hurt from this speed up, by so much per metre per second, and lose this share of their speed. */
-  car: { from: 3.5, damage: 16, slows: 0.07 },
+  /** A car kills whoever it hits from this speed up, and loses this share of its own. */
+  car: { from: 1.5, slows: 0.06 },
   groanEvery: 5,
   points: { kill: 100, head: 50, wave: 250 },
   /** Squares the way is searched on, metres, and how far around the player. */

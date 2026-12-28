@@ -15,6 +15,8 @@ export interface RayHit {
   /** Unit vector out of the surface. */
   normal: Vec3;
   surface: Surface;
+  /** Number of the car that was hit, if it was one. */
+  car?: number;
 }
 
 interface Solid {
@@ -25,7 +27,7 @@ interface Solid {
   /** Tiles that climb from the edge of the outline towards its middle. */
   tiled?: boolean;
 }
-interface Best { distance: number; normal: Vec3; surface: Surface }
+interface Best { distance: number; normal: Vec3; surface: Surface; car?: number }
 
 const CELL = 16;
 const EPSILON = 1e-9;
@@ -70,7 +72,7 @@ export class ShotWorld {
       const [dx, dz] = [car.x - from[0], car.z - from[2]];
       const along = dx * dir[0] + dz * dir[2];
       if (i === skipCar || along < -3 || Math.abs(dx * dir[2] - dz * dir[0]) > 3 || along - 3 > best.distance) return;
-      for (const solid of carSolids(car, groundHeight(this.map.hills, car.x, car.z))) found = meet(solid, from, dir, best) || found;
+      for (const solid of carSolids(car, groundHeight(this.map.hills, car.x, car.z))) found = meet(solid, from, dir, best, i) || found;
     });
 
     // Walks the grid cell by cell and stops at the first cell that ends behind a hit.
@@ -86,7 +88,7 @@ export class ShotWorld {
     }
     if (!found) return null;
     const d = best.distance;
-    return { distance: d, point: [from[0] + dir[0] * d, from[1] + dir[1] * d, from[2] + dir[2] * d], normal: best.normal, surface: best.surface };
+    return { distance: d, point: [from[0] + dir[0] * d, from[1] + dir[1] * d, from[2] + dir[2] * d], normal: best.normal, surface: best.surface, ...(best.car !== undefined && { car: best.car }) };
   }
 
   private meetGround(from: Vec3, dir: Vec3, best: Best): boolean {
@@ -164,13 +166,15 @@ export function throughCircle(from: Vec3, dir: Vec3, [cx, cz]: Point, radius: nu
 }
 
 /** Shortens `best` if the ray meets this solid sooner; returns whether it did. */
-function meet({ shape, bottom, top, surface, tiled }: Solid, from: Vec3, dir: Vec3, best: Best): boolean {
+function meet({ shape, bottom, top, surface, tiled }: Solid, from: Vec3, dir: Vec3, best: Best, car?: number): boolean {
   let found = false;
   const take = (t: number, normal: Vec3, what: Surface) => {
     if (t < 0 || t >= best.distance) return;
     best.distance = t;
     best.normal = normal;
     best.surface = what;
+    if (car === undefined) delete best.car;
+    else best.car = car;
     found = true;
   };
   const heightAt = (t: number) => from[1] + dir[1] * t;

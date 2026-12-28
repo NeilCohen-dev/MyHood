@@ -11,6 +11,8 @@ import { detail, type Spot } from './meshBuilder.ts';
 /** How far a parked car stays in view, in small-detail distances. */
 const REACH = CAR_LEVELS.at(-1)!.until;
 
+const CHARRED = 0x0b0a09;
+
 /** Every parked car, drawn in batches per model and distance. A car that is driven leaves its batch and comes back where it is parked. */
 export class Fleet {
   readonly objects: THREE.Object3D[] = [];
@@ -29,7 +31,8 @@ export class Fleet {
     });
     for (const [model, list] of Map.groupBy(cars, (c) => c.model)) {
       const spots = list.map(({ at: [x, z], yaw }): Spot => ({ x, z, ...this.standing(x, z), yaw, color: PALETTE.cars[Math.floor(positionHash(x, z) * PALETTE.cars.length)]! }));
-      const plain = spots.map(({ color: _, ...s }): Spot => s);
+      // White changes nothing, but lets a burnt car turn black later.
+      const plain = spots.map((s): Spot => ({ ...s, color: 0xffffff }));
       const meshes: THREE.InstancedMesh[] = [];
       // Shapes are copied, so clearing the map does not free the shared model.
       if (model === null) {
@@ -61,6 +64,12 @@ export class Fleet {
 
   modelOf(index: number): CarModelName {
     return this.models[index]!;
+  }
+
+  /** Leaves a burnt shell. */
+  char(index: number): void {
+    const { slot, meshes } = this.places[index]!;
+    for (const mesh of meshes) (mesh.userData.spots as Spot[])[slot]!.color = CHARRED;
   }
 
   /** Puts a car somewhere else, or takes it out of the picture with null. */

@@ -96,6 +96,21 @@ export const GRENADE = {
   maxLive: 12,
 } as const;
 
+/** The knife that is always at hand. */
+export const MELEE = {
+  /** The whole blow, when it lands, and until the next one. */
+  seconds: 0.5,
+  lands: 0.15,
+  again: 0.62,
+  reach: 1.95,
+  /** Cosine of the angle to either side of the look it still reaches. */
+  aside: 0.55,
+  damage: 60,
+  /** Pushes back this fast, and dazes for so long. */
+  push: 7,
+  daze: 0.9,
+} as const;
+
 export const COMBAT = {
   /** Walking speed while a gun is raised to the eye. */
   aimWalkSpeed: 3,

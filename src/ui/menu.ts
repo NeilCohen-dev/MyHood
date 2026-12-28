@@ -7,10 +7,11 @@ export interface MenuOptions {
   difficulty: DifficultyId;
   error: string | null;
   credits: string;
-  quality: string;
   play: (mode: Mode) => void;
-  /** Returns the new label. */
-  nextQuality: () => string;
+  /** Settings that a click moves on to their next choice; `next` returns the new label. */
+  switches: readonly { label: string; next: () => string }[];
+  /** The best that was reached on a difficulty, in words. */
+  best: (difficulty: DifficultyId) => string;
 }
 export interface Menu {
   /** How much of the film behind the menu is seen, 0 to 1. */
@@ -21,7 +22,7 @@ export interface Menu {
 const TITLE = 'MYHOOD';
 const KEYS: readonly (readonly [keys: string, does: string])[] = [
   ['W A S D', 'Move'], ['Mouse', 'Look'], ['Q / Shift', 'Run'], ['Space', 'Jump'], ['Tab', 'Crouch'], ['Left click / F', 'Fire'], ['Right click / C', 'Aim'], ['R', 'Reload · pick up'],
-  ['1 2 3 / Wheel', 'Switch weapon'], ['G', 'Grenade'], ['E', 'Get in or out of a car'], ['V', 'First-person view'], ['Esc', 'Pause'],
+  ['1 2 3 / Wheel', 'Switch weapon'], ['G', 'Grenade'], ['X', 'Knife'], ['B', 'Shop at the kiosk'], ['N', 'Call the next wave'], ['T', 'Torch at night'], ['E', 'Get in or out of a car'], ['V', 'First-person view'], ['Esc', 'Pause'],
 ];
 
 /** The entry screen: title, choice of mode and difficulty, and the way in. */
@@ -73,7 +74,8 @@ export function showMenu(root: HTMLElement, options: MenuOptions): Menu {
   row.append(...levels.map((l) => l.button));
   const blurb = element('p', 'blurb');
   const danger = element('div', 'danger');
-  danger.append(element('h2', '', 'Difficulty'), row, blurb);
+  const best = element('p', 'best');
+  danger.append(element('h2', '', 'Difficulty'), row, blurb, best);
 
   const play = pick('play', () => options.play(mode === 'zombies' ? { kind: 'zombies', difficulty } : { kind: 'roam' }), element('b', '', 'Play'));
   const keys = element('div', 'keys');
@@ -93,9 +95,12 @@ export function showMenu(root: HTMLElement, options: MenuOptions): Menu {
   const close = pick('small', toggleKeys, element('span', '', 'Close'));
   keys.append(list, close);
   controls.ariaExpanded = 'false';
-  const quality = pick('small', () => { quality.textContent = options.nextQuality(); }, element('span', '', options.quality));
+  const switches = options.switches.map(({ label, next }) => {
+    const button = pick('small', () => { button.textContent = next(); }, element('span', '', label));
+    return button;
+  });
   const tools = element('div', 'tools');
-  tools.append(controls, quality);
+  tools.append(controls, ...switches);
   const start = element('div', 'start');
   start.append(play, tools);
 
@@ -105,6 +110,7 @@ export function showMenu(root: HTMLElement, options: MenuOptions): Menu {
     danger.classList.toggle('off', mode !== 'zombies');
     danger.inert = mode !== 'zombies';
     blurb.textContent = DIFFICULTIES[difficulty].blurb;
+    best.textContent = options.best(difficulty);
   };
   show();
 

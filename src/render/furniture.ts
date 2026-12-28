@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ROAD_WIDTH } from '../config/mapConfig.ts';
 import { PALETTE } from '../config/palette.ts';
+import { NIGHT } from '../config/times.ts';
 import { STREETSCAPE } from '../config/streetStyles.ts';
 import { closestOnSegment, distanceToPolyline, positionHash } from '../map/geometry.ts';
 import type { GameMap, Point, Road } from '../map/types.ts';
@@ -117,27 +118,31 @@ function buildPowerLines(map: GameMap, { textures }: Assets): THREE.Object3D[] {
   ];
 }
 
+/** Where the lamp posts stand; the arm of each reaches over the nearest road. */
+export const lampSpots = (map: GameMap): Spot[] => map.lamps.map(([x, z]): Spot => {
+  let yaw = 0;
+  let best = Infinity;
+  for (const road of map.roads) {
+    if (road.kind === 'path') continue;
+    for (let i = 0; i + 1 < road.points.length; i++) {
+      const [cx, cz] = closestOnSegment(x, z, road.points[i]!, road.points[i + 1]!);
+      const d = Math.hypot(cx - x, cz - z);
+      if (d >= best) continue;
+      best = d;
+      yaw = Math.atan2(cx - x, cz - z); // the arm reaches over the road
+    }
+  }
+  return { x, y: 0, z, yaw };
+});
+
 /** Tall two-coloured posts with a short arm and a round lamp, as along the real streets. */
 function buildLamps(map: GameMap): THREE.Object3D[] {
-  const spots = map.lamps.map(([x, z]): Spot => {
-    let yaw = 0;
-    let best = Infinity;
-    for (const road of map.roads) {
-      if (road.kind === 'path') continue;
-      for (let i = 0; i + 1 < road.points.length; i++) {
-        const [cx, cz] = closestOnSegment(x, z, road.points[i]!, road.points[i + 1]!);
-        const d = Math.hypot(cx - x, cz - z);
-        if (d >= best) continue;
-        best = d;
-        yaw = Math.atan2(cx - x, cz - z); // the arm reaches over the road
-      }
-    }
-    return { x, y: 0, z, yaw };
-  });
+  const spots = lampSpots(map);
   const metal = new THREE.MeshStandardMaterial({ color: PALETTE.lampPost, roughness: 0.5, metalness: 0.3 });
   const top = new THREE.MeshStandardMaterial({ color: PALETTE.lampPostTop, roughness: 0.5, metalness: 0.3 });
   const head = new THREE.MeshStandardMaterial({ color: 0xb9bcb8, roughness: 0.4, metalness: 0.4 });
   const globe = new THREE.MeshPhysicalMaterial({ color: 0xf6efdc, roughness: 0.25, clearcoat: 0.6 });
+  globe.userData.night = () => Object.assign(globe, { emissive: new THREE.Color(NIGHT.lamp.color), emissiveIntensity: 6 });
   return [
     instanced(new THREE.CylinderGeometry(0.085, 0.1, 2.7, 12).translate(0, 1.35, 0), metal, spots),
     instanced(new THREE.CylinderGeometry(0.055, 0.08, 4.6, 12).translate(0, 5, 0), top, spots),

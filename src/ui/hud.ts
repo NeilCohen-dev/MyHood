@@ -1,11 +1,15 @@
-import { VIEW } from '../config/gameConfig.ts';
+import { SHOP, type ItemId } from '../config/economy.ts';
+import { CAR_HEALTH, VIEW } from '../config/gameConfig.ts';
 import { HEALTH, HURT_VIEW } from '../config/health.ts';
 import { ROAD_WIDTH } from '../config/mapConfig.ts';
 import { PALETTE } from '../config/palette.ts';
 import { GUNS, nameOf, SLOTS } from '../config/weapons.ts';
 import { nearestRoadName } from '../map/geometry.ts';
 import type { GameMap, Point } from '../map/types.ts';
-import type { Simulation } from '../sim/simulation.ts';
+import type { CarState } from '../sim/vehicle.ts';
+import { canLeave, type Simulation } from '../sim/simulation.ts';
+import type { Supply } from '../sim/supplies.ts';
+import { ShopPanel } from './shopPanel.ts';
 
 const SIZE = 360; // canvas pixels, drawn at half size for sharp screens
 const METRES_SHOWN = 170;
@@ -20,6 +24,16 @@ export class Hud {
   private readonly map: GameMap;
   private frame = 0;
   private readonly speed = document.createElement('div');
+  private readonly pace = document.createElement('span');
+  private readonly engine = document.createElement('i');
+  private readonly cash = document.createElement('b');
+  private shownCash = 0;
+  private readonly double = document.createElement('div');
+  private readonly boss = document.createElement('div');
+  private readonly bossBar = document.createElement('i');
+  private shop: ShopPanel | null = null;
+  private supplies: readonly Supply[] = [];
+  private counter: readonly [number, number] | null = null;
   private readonly hint = document.createElement('div');
   private readonly crosshair = document.createElement('div');
   private readonly scope = document.createElement('div');
@@ -47,7 +61,7 @@ export class Hud {
   private readonly scoreLine = document.createElement('small');
   private readonly banner = document.createElement('div');
   private readonly headshot = document.createElement('div');
-  private zombies: readonly { x: number; z: number; deadFor: number }[] = [];
+  private zombies: readonly { x: number; z: number; deadFor: number; size: number }[] = [];
   private spots: readonly { x: number; z: number; away: number }[] = [];
 
   constructor(root: HTMLElement, map: GameMap) {
@@ -73,7 +87,15 @@ export class Hud {
     this.hitmark.append(...[45, 135, 225, 315].map((turn) => { const line = document.createElement('i'); line.style.rotate = `${turn}deg`; return line; }));
     this.horde.className = 'horde';
     this.horde.hidden = true;
-    this.horde.append(this.waveLine, this.leftLine, this.scoreLine);
+    this.horde.append(this.waveLine, this.leftLine, this.scoreLine, this.cash);
+    this.cash.className = 'cash';
+    this.double.className = 'power';
+    this.boss.className = 'boss';
+    this.boss.hidden = true;
+    const wounds = document.createElement('div');
+    wounds.append(this.bossBar);
+    this.boss.append('THE BOSS', wounds);
+    this.speed.append(this.pace, this.engine);
     this.banner.className = 'banner';
     this.headshot.className = 'headshot';
     this.headshot.textContent = 'HEADSHOT';
@@ -88,15 +110,21 @@ export class Hud {
     credit.className = 'credit';
     credit.textContent = map.attribution;
     credit.hidden = !map.attribution;
-    this.node.append(this.dark, this.wound, this.flash, ...this.marks.map((m) => m.node), this.scope, this.crosshair, this.hitmark, this.horde, this.banner, this.headshot, this.ammo, this.speed, this.hint, this.take, this.health, this.street, minimap, credit);
+    this.node.append(this.dark, this.wound, this.flash, ...this.marks.map((m) => m.node), this.scope, this.crosshair, this.hitmark, this.horde, this.boss, this.banner, this.headshot, this.double, this.ammo, this.speed, this.hint, this.take, this.health, this.street, minimap, credit);
     root.append(this.node);
   }
 
-  /** `speed` is metres per second, or null on foot. `canUse` tells whether E would open a car door now. */
-  update(x: number, z: number, yaw: number, speed: number | null, canUse: boolean): void {
-    setText(this.speed, speed === null ? '' : `${Math.round(Math.abs(speed) * 3.6)} km/h${speed < -0.1 ? ' · R' : ''}`);
-    setText(this.hint, !canUse ? '' : speed === null ? 'E · Get in' : 'E · Get out');
-    this.crosshair.hidden = speed !== null;
+  /** `car` is the one the player drives, or null on foot. `canUse` tells whether E would open a car door now. */
+  update(x: number, z: number, yaw: number, car: CarState | null, canUse: boolean): void {
+    this.speed.hidden = !car;
+    if (car) {
+      setText(this.pace, `${Math.round(Math.abs(car.speed) * 3.6)} km/h${car.speed < -0.1 ? ' · R' : ''}`);
+      this.engine.style.width = `${car.health}%`;
+      this.speed.classList.toggle('low', car.health < CAR_HEALTH.limps);
+      this.speed.classList.toggle('half', car.health >= CAR_HEALTH.limps && car.health < CAR_HEALTH.smokes);
+    }
+    setText(this.hint, !canUse ? '' : !car ? 'E · Get in' : !canLeave(car) ? '' : car.fire === null ? 'E · Get out' : 'E · JUMP OUT');
+    this.crosshair.hidden = car !== null;
     if (this.frame++ % 12 === 0) this.street.textContent = nearestRoadName(x, z, this.map.roads, 25) ?? '';
     const c = this.context;
     const scale = SIZE / METRES_SHOWN;
@@ -117,11 +145,26 @@ export class Hud {
     c.lineWidth = 0.9;
     c.strokeStyle = '#1c1c1c';
     c.stroke();
+    if (this.counter) {
+      c.fillStyle = '#7fd06a';
+      c.fillRect(this.counter[0] - 3.4, this.counter[1] - 3.4, 6.8, 6.8);
+      c.strokeRect(this.counter[0] - 3.4, this.counter[1] - 3.4, 6.8, 6.8);
+    }
+    for (const s of this.supplies) {
+      if (s.away > 0) continue;
+      // First aid is a white cross on green; bonuses are blue.
+      c.fillStyle = s.kind === 'medkit' ? '#1f8a4c' : '#4bb4ff';
+      c.fillRect(s.x - 2.8, s.z - 2.8, 5.6, 5.6);
+      c.fillStyle = '#fff';
+      c.fillRect(s.x - 1.9, s.z - 0.6, 3.8, 1.2);
+      c.fillRect(s.x - 0.6, s.z - 1.9, 1.2, 3.8);
+    }
     c.beginPath();
-    for (const { x: zx, z: zz, deadFor } of this.zombies) {
+    for (const { x: zx, z: zz, deadFor, size } of this.zombies) {
       if (deadFor > 0) continue;
-      c.moveTo(zx + 2, zz);
-      c.arc(zx, zz, 2, 0, Math.PI * 2);
+      const r = size > 1.3 ? 4 : 2;
+      c.moveTo(zx + r, zz);
+      c.arc(zx, zz, r, 0, Math.PI * 2);
     }
     c.fillStyle = '#e3261b';
     c.fill();
@@ -168,17 +211,41 @@ export class Hud {
     const found = walking ? sim.pickupInReach() : null;
     const name = found && nameOf(found.pickup.weapon);
     const old = found && found.pickup.weapon !== 'grenade' ? arsenal[GUNS[found.pickup.weapon].slot] : null;
-    setText(this.take, !found ? '' : !found.room ? `${name} · Full` : old && old.gun !== found.pickup.weapon ? `R · Swap ${nameOf(old.gun)} for ${name}` : old ? `R · ${name} ammo` : `R · Pick up ${name}`);
+    const spent = !!gun && gun.magazine + gun.reserve === 0;
+    setText(this.take, !found ? (walking && spent ? 'X · Knife' : '') : !found.room ? `${name} · Full` : old && old.gun !== found.pickup.weapon ? `R · Swap ${nameOf(old.gun)} for ${name}` : old ? `R · ${name} ammo` : `R · Pick up ${name}`);
   }
 
-  /** Wave, who is left and the score. */
-  updateHorde({ horde }: Simulation): void {
+  /** Wave, who is left, the score, money and the shop. */
+  updateHorde(sim: Simulation, shopping: boolean): void {
+    const { horde, shop } = sim;
+    this.supplies = sim.supplies;
     this.horde.hidden = !horde;
-    if (!horde) return;
+    if (!horde || !shop) return;
+    this.counter = shop.counter;
+    if (!this.shop) {
+      this.shop = new ShopPanel(this.map.shopfronts.find((s) => s.kind === SHOP.kind)?.text ?? 'Shop', shop);
+      this.node.append(this.shop.node);
+    }
+    this.shop.update(shop, shopping);
+    if (shop.cash !== this.shownCash || !this.cash.textContent) {
+      setText(this.cash, `$${shop.cash.toLocaleString('en')}`);
+      if (shop.cash > this.shownCash) this.cash.animate([{ transform: 'scale(1.35)', color: '#fff' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+      this.shownCash = shop.cash;
+    }
+    if (sim.shopInReach()) setText(this.hint, shopping ? '' : 'B · Shop');
+    setText(this.double, sim.double > 0 ? `DOUBLE DAMAGE ${Math.ceil(sim.double)}` : '');
+    this.double.classList.toggle('ending', sim.double < 5);
+    const { boss } = horde;
+    this.boss.hidden = !boss;
+    if (boss) this.bossBar.style.width = `${(boss.health / boss.fullHealth) * 100}%`;
     this.zombies = horde.zombies;
     setText(this.waveLine, horde.wave ? `WAVE ${horde.wave}` : 'GET READY');
-    setText(this.leftLine, horde.calm > 0 ? `Next wave in ${Math.ceil(horde.calm)}` : `${horde.left} left`);
+    setText(this.leftLine, horde.calm > 0 ? `Next wave in ${Math.ceil(horde.calm)}${horde.wave ? ' · N to start' : ''}` : `${horde.left} left`);
     setText(this.scoreLine, `${horde.score.toLocaleString('en')} pts · ${horde.kills} ${horde.kills === 1 ? 'kill' : 'kills'}`);
+  }
+
+  bought(item: ItemId): void {
+    this.shop?.bought(SHOP.items.findIndex((i) => i.id === item));
   }
 
   /** Big words across the screen that go away by themselves. */

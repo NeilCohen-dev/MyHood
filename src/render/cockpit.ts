@@ -105,6 +105,13 @@ export class Cockpit {
     this.group.removeFromParent();
   }
 
+  /** The linings mirror the day sky; at night only a trace of it is left. */
+  dim(share: number): void {
+    const linings = new Set<THREE.MeshStandardMaterial>();
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && o.material.envMap) linings.add(o.material); });
+    for (const material of linings) material.envMapIntensity *= share;
+  }
+
   private add(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
     const mesh = new THREE.Mesh(geometry, material);
     this.group.add(mesh);

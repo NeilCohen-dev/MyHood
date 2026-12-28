@@ -115,6 +115,27 @@ export class Arsenal {
     return fits;
   }
 
+  /** Fills every gun and its spare rounds. */
+  fill(): void {
+    for (const gun of [this.long, this.side]) {
+      if (!gun) continue;
+      const { magazine, maxReserve } = GUNS[gun.gun];
+      gun.reserve = maxReserve;
+      gun.magazine = magazine;
+    }
+  }
+
+  /** Whether a fill would add anything. */
+  get full(): boolean {
+    return [this.long, this.side].every((g) => !g || (g.reserve >= GUNS[g.gun].maxReserve && g.magazine >= GUNS[g.gun].magazine));
+  }
+
+  /** The hand is needed for something else: a reload under way is broken off. */
+  interrupt(): void {
+    this.wish = 0;
+    if (this.state === 'reloading') this.become('ready', 0);
+  }
+
   /** Hands on the steering wheel: whatever was going on stops, and the weapon has to be drawn again. */
   putAway(): void {
     this.aim = this.bloom = this.wish = 0;

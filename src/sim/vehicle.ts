@@ -1,4 +1,4 @@
-import { VEHICLE } from '../config/gameConfig.ts';
+import { CAR_HEALTH, VEHICLE } from '../config/gameConfig.ts';
 import type { CarKind } from '../map/types.ts';
 import type { CollisionWorld } from './collision.ts';
 
@@ -12,7 +12,26 @@ export interface CarState {
   speed: number;
   /** Angle of the front wheels, positive to the right. */
   steer: number;
+  /** In percent. At 0 it burns, and then it is a wreck. */
+  health: number;
+  /** Seconds until a burning car blows up; null while it does not burn. */
+  fire: number | null;
+  wreck: boolean;
 }
+
+export const parked = (kind: CarKind, x: number, z: number, yaw: number): CarState => ({ kind, x, z, yaw, speed: 0, steer: 0, health: CAR_HEALTH.full, fire: null, wreck: false });
+
+/** Returns whether this set it on fire. */
+export function hurtCar(car: CarState, amount: number): boolean {
+  if (car.wreck || car.fire !== null || !(amount > 0)) return false;
+  car.health = Math.max(0, car.health - amount);
+  if (car.health > 0) return false;
+  car.fire = CAR_HEALTH.burns;
+  return true;
+}
+
+/** What is left of the engine, 0 to 1. */
+const power = (car: CarState): number => (car.fire !== null || car.wreck ? 0 : car.health < CAR_HEALTH.limps ? CAR_HEALTH.limpPower : 1);
 
 export interface CarControls {
   /** -1..1, right is positive. */
@@ -24,13 +43,13 @@ export interface CarControls {
 
 const approach = (value: number, target: number, step: number) => (value < target ? Math.min(target, value + step) : Math.max(target, value - step));
 
-function nextSpeed(speed: number, { throttle, handbrake }: CarControls, dt: number): number {
+function nextSpeed(speed: number, { throttle, handbrake }: CarControls, engine: number, dt: number): number {
   const v = VEHICLE;
   if (handbrake) return approach(speed, 0, v.handbrake * dt);
-  if (throttle === 0) return approach(speed, 0, v.coasting * dt);
+  if (throttle === 0 || (speed * throttle >= 0 && (engine === 0 || speed > v.maxSpeed * engine))) return approach(speed, 0, v.coasting * dt);
   if (speed * throttle < 0) return approach(speed, 0, v.braking * Math.abs(throttle) * dt);
   // The engine pulls less the faster it goes.
-  if (throttle > 0) return Math.min(v.maxSpeed, speed + v.acceleration * throttle * (1 - 0.7 * (speed / v.maxSpeed)) * dt);
+  if (throttle > 0) return Math.min(v.maxSpeed, speed + v.acceleration * engine * throttle * (1 - 0.7 * (speed / v.maxSpeed)) * dt);
   return Math.max(-v.reverseSpeed, speed + v.reverseAcceleration * throttle * dt);
 }
 
@@ -43,7 +62,7 @@ function overlap(car: CarState, world: CollisionWorld): number {
 /** Moves one car by one tick. Returns the speed lost in a collision. */
 export function driveCar(car: CarState, controls: CarControls, world: CollisionWorld, dt: number): number {
   const v = VEHICLE;
-  car.speed = nextSpeed(car.speed, controls, dt);
+  car.speed = nextSpeed(car.speed, controls, power(car), dt);
   // Tyres only hold so much: the faster the car, the wider it turns.
   const grip = Math.atan((v.sideGrip * v.wheelbase) / Math.max(1, car.speed ** 2));
   car.steer = approach(car.steer, controls.steer * Math.min(v.maxSteer, grip), v.steerRate * dt);
